@@ -44,8 +44,9 @@ export function readFit(buf){
 }
 /** A recorded run as {start,m,s,elapsed,indoor,hr,maxHr,climb,pts}, or null when the file is some other sport or not an activity.
     trust: Garmin already says this is a run, so take it even if the watch recorded it as something else or the file lacks a
-    summary. why(code) hears the reason for a null. */
-export function runFromFit(buf,{trust=false,why=()=>{}}={}){
+    summary. m: the distance Garmin shows, which wins indoors, where people correct it after the run.
+    why(code,seconds,start) hears the reason for a null. */
+export function runFromFit(buf,{trust=false,m:shown=0,why=()=>{}}={}){
   const msgs=readFit(buf),of=n=>msgs.filter(x=>x.num===n).map(x=>x.f);
   let runs=of(18).filter(s=>s[5]===1);
   if(!runs.length&&trust){
@@ -67,13 +68,17 @@ export function runFromFit(buf,{trust=false,why=()=>{}}={}){
     const alt=r[78]??r[2],gps=r[0]!=null&&r[1]!=null;
     pts.push([(t-from)*1000,gps?+(r[0]*SEMI).toFixed(6):null,gps?+(r[1]*SEMI).toFixed(6):null,alt==null?null:+(alt/5-500).toFixed(1),+dist.toFixed(1),t-from-paused,seg,r[3]??null]);
   }
-  const m=sum(9,100)||dist,s=sum(8,1000)||(pts.length?pts[pts.length-1][5]:0);
-  if(!(m>0&&s>0)){why('still');return null}
+  const indoor=!pts.some(p=>p[1]!=null);let m=sum(9,100)||dist;const s=sum(8,1000)||(pts.length?pts[pts.length-1][5]:0);
+  if(shown>0&&(indoor||!(m>0))){
+    if(dist>0)for(const p of pts)p[4]=+(p[4]*shown/dist).toFixed(1);
+    m=shown;
+  }
+  if(!(m>0&&s>0)){why('still',s,start);return null}
   const beats=pts.map(p=>p[7]).filter(Boolean);
-  return {start,m,s,elapsed:sum(7,1000)||s,indoor:!pts.some(p=>p[1]!=null),
+  return {start,m,s,elapsed:sum(7,1000)||s,indoor,
     hr:(runs.length===1&&a[16])||(beats.length?Math.round(beats.reduce((x,y)=>x+y,0)/beats.length):null),
     maxHr:Math.max(0,...runs.map(r=>r[17]||0))||(beats.length?beats.reduce((x,y)=>Math.max(x,y)):null),
-    climb:runs.some(r=>r[22]!=null)?sum(22,1):C.climb(pts),pts:pts.length>1?pts:null};
+    climb:runs.some(r=>r[22]!=null)?sum(22,1):C.climb(pts),pts:pts.length>1&&dist>0?pts:null};
 }
 
 /* ---------- writing a workout for the watch ---------- */

@@ -4,7 +4,7 @@
 import * as C from './core.js';
 import {get,put} from './store.js';
 import {unzip} from './fit.js';
-export let T={}; // {url,key,on,synced,seen:[ids already dealt with, so a deleted run stays deleted]}
+export let T={}; // {url,key,on,synced,seen:[ids already dealt with, so a deleted run stays deleted],bad:{id:tries},still:{id:{s,start}}}
 const save=()=>put('kv','garmin',T);
 export const connected=()=>!!T.on;
 export async function init(){T=await get('kv','garmin')||{}}
@@ -40,13 +40,13 @@ async function runs(){
 }
 /** Fetches one run and saves it. Says what became of it: added, here (already), or unreadable, with the reason why:
     none (Garmin has no file), empty, still (no distance), sport or damaged. */
-async function bring(id,{read,add}){
-  let r=null,why='empty';
+async function bring({id,m},{read,add}){
+  let r=null,why='empty',s=0,start=null;
   try{
     const b=new Uint8Array(await (await call('/runs/'+id)).arrayBuffer());
-    for(const [,x] of b[0]===0x50&&b[1]===0x4b?await unzip(b):[['',b]])r??=read(x,{trust:true,why:w=>why=w});
+    for(const [,x] of b[0]===0x50&&b[1]===0x4b?await unzip(b):[['',b]])r??=read(x,{trust:true,m,why:(w,sec,at)=>{why=w;s=sec;start=at}});
   }catch(e){if(e instanceof GarminError&&e.code!=='missing')throw e;why=e instanceof GarminError?'none':'damaged';console.warn(e)}
-  if(!r)return {what:'unreadable',why};
+  if(!r)return {what:'unreadable',why,id,s,start};
   return {what:connected()&&await add(r)?'added':'here',start:r.start,m:r.m};
 }
 let busy=null;
@@ -56,28 +56,35 @@ const alone=job=>busy??=job().finally(()=>busy=null);
 export const sync=how=>alone(async()=>{
   let n=0;
   const seen=new Set(T.seen);
-  for(const {id} of (await runs()).filter(a=>/^\d+$/.test(a.id)&&!seen.has(a.id))){
-    let x;try{x=await bring(id,how)}catch(e){e.added=n;throw e} // the rest are picked up next time
+  for(const a of (await runs()).filter(a=>/^\d+$/.test(a.id)&&!seen.has(a.id))){
+    let x;try{x=await bring(a,how)}catch(e){e.added=n;throw e} // the rest are picked up next time
     if(!connected())return n; // disconnected while this was loading
     if(x.what==='added')n++;
-    await note(id,x.what);
+    await note(a.id,x);
   }
   T.synced=Date.now();await save();
   return n;
 });
 const TRIES=20;
 /** A run Garmin hasn't finished preparing can't be read yet, so it is tried again on later syncs before giving up. */
-async function note(id,what){
-  const bad={...T.bad};
-  if(what==='unreadable'&&(bad[id]=(bad[id]||0)+1)<TRIES){T.bad=bad;return save()}
+async function note(id,x){
+  const bad={...T.bad},still={...T.still};
+  delete still[id];if(x.why==='still'&&x.s>=60)still[id]={s:x.s,start:x.start}; // waiting for a distance; under a minute is only a test
+  T.still=still;
+  if(x.what==='unreadable'&&(bad[id]=(bad[id]||0)+1)<TRIES){T.bad=bad;return save()}
   delete bad[id];T.bad=bad;T.seen=[...(T.seen||[]).filter(x=>x!==id),id].slice(-1000);await save();
 }
+/** Brings in a run whose file has no distance, using the one typed in. */
+export const withDistance=(id,m,how)=>alone(async()=>{const x=await bring({id,m},how);await note(id,x);return x});
+/** Runs that have a time but no distance, as [id,{s,start}]. */
+export const waiting=()=>connected()?Object.entries(T.still||{}):[];
+export const skip=id=>note(id,{what:'skipped'});
 /** Looks again at Garmin's five newest runs, seen or not, and says what became of each. */
 export const recheck=async how=>{
   await busy?.catch(()=>{});
   return alone(async()=>{
     const list=(await runs()).filter(a=>/^\d+$/.test(a.id)).sort((a,b)=>b.id-a.id).slice(0,5),out=[];
-    for(const {id} of list){const x=await bring(id,how);if(!connected())break;await note(id,x.what);out.push(x)}
+    for(const a of list){const x=await bring(a,how);if(!connected())break;await note(a.id,x);out.push(x)}
     return out;
   });
 };

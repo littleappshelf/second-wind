@@ -44,7 +44,7 @@ export default {
         const from=url.searchParams.get('from');
         if(!/^\d{4}-\d\d-\d\d$/.test(from||''))return say({error:'date'},400);
         const list=await (await garmin(key,`/activitylist-service/activities/search/activities?activityType=running&startDate=${from}&limit=200`)).json();
-        return say(list.filter(a=>isRun(a.activityType)).map(a=>({id:String(a.activityId),type:a.activityType.typeKey})));
+        return say(list.filter(a=>isRun(a.activityType)).map(a=>({id:String(a.activityId),type:a.activityType.typeKey,m:a.distance||0,s:a.duration||0})));
       }
       const id=url.pathname.match(/^\/runs\/(\d{1,19})$/)?.[1];
       if(!id)return say({error:'missing'},404);

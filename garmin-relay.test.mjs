@@ -11,7 +11,7 @@ async function setup(over={}){
     if(u.pathname.endsWith('/token')){assert.equal(o.method,'POST');return a===`ApiKey ${KEY}`?g.token():new Response('',{status:401})}
     if(a!==`Bearer ${g.good}`)return new Response('',{status:401});
     if(g.status)return new Response('',{status:g.status});
-    if(u.pathname.startsWith('/activitylist'))return Response.json([{activityId:11,activityName:'Private',startLatitude:1,ownerFullName:'Someone',activityType:{typeId:1,typeKey:'running'}},{activityId:12,activityType:{typeId:18,typeKey:'treadmill_running',parentTypeId:1}},{activityId:13,activityType:{typeId:2,typeKey:'cycling',parentTypeId:17}}]);
+    if(u.pathname.startsWith('/activitylist'))return Response.json([{activityId:11,activityName:'Private',startLatitude:1,ownerFullName:'Someone',activityType:{typeId:1,typeKey:'running'}},{activityId:12,distance:2000,duration:755.2,activityType:{typeId:18,typeKey:'treadmill_running',parentTypeId:1}},{activityId:13,activityType:{typeId:2,typeKey:'cycling',parentTypeId:17}}]);
     if(u.pathname==='/activity-service/activity/11')return Response.json({activityTypeDTO:{typeId:1,typeKey:'running',parentTypeId:17}});
     if(u.pathname==='/activity-service/activity/13')return Response.json({activityTypeDTO:{typeId:2,typeKey:'cycling',parentTypeId:17}});
     if(u.pathname==='/download-service/files/activity/11')return new Response('zipbytes');
@@ -22,7 +22,7 @@ async function setup(over={}){
 }
 test('lists runs only, with nothing personal in the reply',async()=>{
   const {ask,calls}=await setup(),r=await ask('/runs?from=2026-10-01');
-  assert.equal(r.status,200);assert.deepEqual(JSON.parse(r.text),[{id:'11',type:'running'},{id:'12',type:'treadmill_running'}]);
+  assert.equal(r.status,200);assert.deepEqual(JSON.parse(r.text),[{id:'11',type:'running',m:0,s:0},{id:'12',type:'treadmill_running',m:2000,s:755.2}]);
   assert.equal(r.h.get('access-control-allow-origin'),'https://littleappshelf.github.io');
   assert.match(calls[1],/startDate=2026-10-01/);
   await ask('/runs?from=2026-10-01');assert.equal(calls.filter(c=>c.endsWith('/token')).length,1,'token is reused');

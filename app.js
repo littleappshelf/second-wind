@@ -211,11 +211,15 @@ async function suggest(r,w){
 /* ---------- activity ---------- */
 let barAt=11,showAll=false;
 const TOPS=()=>C.EFFORTS.map(([n])=>{let b=null;for(const r of S.runs){const s=r.efforts?.[n];if(s&&(!b||s<b.s))b={n,s,r}}return b}).filter(Boolean);
+const distanceForm=(id,skip='')=>`<form data-f="distance" data-id="${esc(id)}" class="row" style="margin-top:10px"><input name="d" inputmode="decimal" aria-label="Distance in ${u()}" placeholder="Distance (${u()})" autocomplete="off" required style="flex:1;min-width:0;width:auto"><button>Add</button>${skip}</form>`;
+const when=t=>`${nice(C.ymd(new Date(t)),{weekday:'short',day:'numeric',month:'short'})}, ${new Date(t).toLocaleTimeString(undefined,{hour:'numeric',minute:'2-digit'})}`;
+/** Watch runs that arrived without a distance, which happens on treadmills. */
+const noDistance=()=>Garmin.waiting().map(([id,x])=>`<div class="card"><b>How far did you run?</b><p>Your watch recorded ${C.fmtTime(x.s)} on ${when(x.start)}, but no distance.</p>${distanceForm(id,`<button type="button" data-a="garmin-skip" data-id="${esc(id)}" class="plain">Skip</button>`)}</div>`).join('');
 function vActivity(){
-  if(!S.runs.length)return head('Activity')+`<p>Your runs will show up here with splits, a map and your best times.</p><p class="row"><a class="btn primary" href="#/start">Go for a run</a><a class="btn" href="#/log">Add a past run</a></p><p><small>Coming from another app? Import your files from Settings.</small></p>`;
+  if(!S.runs.length)return head('Activity')+noDistance()+`<p>Your runs will show up here with splits, a map and your best times.</p><p class="row"><a class="btn primary" href="#/start">Go for a run</a><a class="btn" href="#/log">Add a past run</a></p><p><small>Coming from another app? Import your files from Settings.</small></p>`;
   const mon=C.monday(today()),weeks=Array.from({length:12},(_,i)=>weekStats(C.addDays(mon,(i-11)*7))),max=Math.max(...weeks.map(w=>w.m),1),w=weeks[barAt],yr=S.runs.filter(r=>dayOf(r).slice(0,4)===today().slice(0,4));
   const tops=TOPS(),list=showAll?S.runs:S.runs.slice(0,20);
-  return head('Activity')+`<div><b class="num" style="font-size:2.2rem;line-height:1">${pretty(w.m)}</b><p class="mute" style="margin-top:4px">${barAt===11?'This week':'Week of '+nice(C.addDays(mon,(barAt-11)*7),{day:'numeric',month:'long'})}, ${w.runs.length} run${w.runs.length===1?'':'s'}, ${C.fmtTime(w.s)}</p></div>
+  return head('Activity')+noDistance()+`<div><b class="num" style="font-size:2.2rem;line-height:1">${pretty(w.m)}</b><p class="mute" style="margin-top:4px">${barAt===11?'This week':'Week of '+nice(C.addDays(mon,(barAt-11)*7),{day:'numeric',month:'long'})}, ${w.runs.length} run${w.runs.length===1?'':'s'}, ${C.fmtTime(w.s)}</p></div>
   <div class="bars" role="group" aria-label="Distance by week">${weeks.map((x,i)=>`<button data-a="bar" data-i="${i}" aria-pressed="${i===barAt}" aria-label="Week of ${nice(C.addDays(mon,(i-11)*7),{day:'numeric',month:'long'})}: ${pretty(x.m)}"><i style="height:${x.m/max*100}%"></i></button>`).join('')}</div>
   <div class="axis"><span>${nice(C.addDays(mon,-77),{day:'numeric',month:'short'})}</span><span>This week</span></div>
   <p>This year: <b class="num">${pretty(yr.reduce((a,r)=>a+r.m,0),0)}</b> over ${yr.length} run${yr.length===1?'':'s'}</p>
@@ -334,6 +338,7 @@ async function autoSync(){
     let n=0;
     try{n=await Garmin.sync(FILES)}
     catch(e){n=e.added||0;if(e instanceof Garmin.GarminError){if(e.code&&e.code!=='busy'&&!isLive())toast(e.message)}else console.error(e)}
+    if(Garmin.waiting().length&&!n&&quiet())render();
     if(n){if(quiet())render();if(!isLive())toast(`${n} new run${n===1?'':'s'} from Garmin`)}
   }
   if(!due(Strava,6e5)||isLive()||pending)return;
@@ -461,14 +466,15 @@ const ACT={
     if(location.hash==='#/sync')render();
   },
   async 'garmin-check'(b){
-    const box=$('#found'),SAY={added:'Added just now',here:'Already in second wind',none:"Garmin has no recording for this one. If you typed it in by hand, use Add a past run under Activity. If not, it will be tried again.",still:'It has no distance, so there is nothing to add. This happens with a very short test, or indoors without a distance.',sport:'The file is for a different sport.',empty:'The file has no run in it. It will be tried again.',damaged:'The file is damaged or in a format second wind doesn\'t know. It will be tried again.'};b.disabled=true;box.innerHTML='<p>Checking…</p>';
+    const box=$('#found'),SAY={added:'Added just now',here:'Already in second wind',none:"Garmin has no recording for this one. If you typed it in by hand, use Add a past run under Activity. If not, it will be tried again.",still:'The recording has no distance. If you know how far you ran, enter it here.',sport:'The file is for a different sport.',empty:'The file has no run in it. It will be tried again.',damaged:'The file is damaged or in a format second wind doesn\'t know. It will be tried again.'};b.disabled=true;box.innerHTML='<p>Checking…</p>';
     try{
       const l=await Garmin.recheck(FILES);
-      box.innerHTML=l.length?`<ul class="list" style="margin-top:12px">${l.map(x=>`<li><div class="t" style="padding:12px 14px"><b>${x.start?`${nice(C.ymd(new Date(x.start)),{weekday:'short',day:'numeric',month:'short'})}, ${new Date(x.start).toLocaleTimeString(undefined,{hour:'numeric',minute:'2-digit'})}, ${pretty(x.m,2)}`:'A run that couldn\'t come in'}</b><small>${SAY[x.why]||SAY[x.what]}</small></div></li>`).join('')}</ul><p>If your run isn't in this list, Garmin hasn't passed it on yet. Check that it shows in Garmin Connect as a type of run.</p>`
+      box.innerHTML=l.length?`<ul class="list" style="margin-top:12px">${l.map(x=>`<li><div class="t" style="padding:12px 14px"><b>${x.start?`${when(x.start)}, ${x.m?pretty(x.m,2):C.fmtTime(x.s)}`:'A run that couldn\'t come in'}</b><small>${SAY[x.why]||SAY[x.what]}</small>${x.why==='still'&&x.s>0?distanceForm(x.id):''}</div></li>`).join('')}</ul><p>If your run isn't in this list, Garmin hasn't passed it on yet. Check that it shows in Garmin Connect as a type of run.</p>`
         :"<p>Garmin has no runs for you in the last 90 days. Check that your runs show in Garmin Connect.</p>";
     }catch(e){box.innerHTML='';if(!(e instanceof Garmin.GarminError))throw e;toast(e.message)}
     b.disabled=false;
   },
+  async 'garmin-skip'(b){await Garmin.skip(b.dataset.id);render()},
   async 'garmin-off'(){if(!confirm('Disconnect Garmin? Runs already here are kept.'))return;await Garmin.disconnect();render();toast('Disconnected')},
   async 'strava-sync'(){toast('Syncing…');const n=await syncStrava();toast(n?`${n} new run${n===1?'':'s'} from Strava`:'Up to date');render()},
   async 'strava-off'(){if(!confirm('Disconnect Strava? Its runs will be removed from this app. They stay on Strava.'))return;await Strava.disconnect();delete S.settings.suggest;await saveSettings();render();toast('Disconnected. Strava data on this device was deleted.')},
@@ -481,6 +487,13 @@ const ACT={
 view.addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(b)Promise.resolve(ACT[b.dataset.a]?.(b)).catch(fail)});
 view.addEventListener('submit',e=>{e.preventDefault();const f=e.target;
   ({setup:onSetup,run:onRun,garmin:onGarmin,
+   distance:async f=>{
+     const d=parseFloat(f.d.value.replace(',','.'));if(!(d>0&&d<500))return toast('Enter a distance, like 2.5');
+     f.querySelector('button').disabled=true;
+     try{const x=await Garmin.withDistance(f.dataset.id,d*C.unit(u()),FILES);toast(x.what==='added'?'Run added':x.what==='here'?'Already in second wind':"That run couldn't be added.");if(x.what!=='unreadable'){const c=$('[data-a=garmin-check]');return c?ACT['garmin-check'](c):render()}}
+     catch(e){if(!(e instanceof Garmin.GarminError))throw e;toast(e.message)}
+     f.querySelector('button').disabled=false;
+   },
    race:async f=>{const p=S.plan,w=p.workouts.find(w=>w.type==='race');p.raceName=f.raceName.value.trim();p.place=f.place.value.trim();if(w)w.title=p.raceName||C.GOALS[p.goal];await savePlan();go('#/plan');toast('Race details saved')},
    strava:async f=>{location.href=await Strava.authorise(f.cid.value.trim(),f.secret.value.trim())},
    code:async f=>{const [c,s]=f.code.value.trim().split('.');await connect(c,s);render()},
@@ -529,7 +542,8 @@ async function pullSync(){
   finally{syncing=false;showPull('')}
   if(isLive()||pending)return;
   if(n&&quiet())render();
-  toast([n&&`${n} new run${n===1?'':'s'}`,text].filter(Boolean).join('. ')||'Up to date');
+  const k=Garmin.waiting().length;if(k&&!n&&quiet())render();
+  toast([n&&`${n} new run${n===1?'':'s'}`,k&&`${k===1?'A run needs':k+' runs need'} a distance, under Activity`,text].filter(Boolean).join('. ')||'Up to date');
 }
 
 /* ---------- open ---------- */
