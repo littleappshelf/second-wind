@@ -4,6 +4,7 @@ import {S,load,get,del,saveSettings,savePlan,saveRun,removeRun,track,backup,rest
 import {esc,profile,stepLen,stepName,paceRange,routeMap} from './ui.js';
 import * as F from './fit.js';
 import * as Strava from './strava.js';
+import * as Garmin from './garmin.js';
 import {gps,startGps,stopGps,begin,recover,close,isLive,say,voices} from './live.js';
 const $=s=>document.querySelector(s),view=$('#view'),DAY=['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
 const u=()=>S.settings.units,today=()=>C.ymd(),dayOf=r=>C.ymd(new Date(r.start));
@@ -253,7 +254,7 @@ function vSettings(){
   <form data-f="fitness"><fieldset><legend>Update from a race</legend><div class="pair"><select name="rdist" aria-label="Distance">${RACE_OPTS}</select><input name="rtime" aria-label="Finish time" placeholder="Time, e.g. 27:30" autocomplete="off" required></div></fieldset><p class="danger" id="err" role="alert"></p><button>Update paces</button></form>
   <h2>Your data</h2><p>Runs are stored only on this device. Save a backup now and then, because clearing your browser data deletes them.</p>
   <p class="row"><button data-a="backup">Save a backup</button><label class="btn" style="margin:0">Restore backup<input type="file" data-c="restore" accept=".json,application/json"></label></p>
-  <p class="row"><label class="btn" style="margin:0">Import runs<input type="file" data-c="gpx" multiple></label><a class="btn" href="#/garmin">Garmin watch</a><a class="btn" href="#/strava">Strava</a></p><p><small>Import takes FIT, GPX and Garmin's zip files.</small></p>`;
+  <p class="row"><label class="btn" style="margin:0">Import runs<input type="file" data-c="gpx" multiple></label><a class="btn" href="#/sync">Garmin sync</a><a class="btn" href="#/strava">Strava</a></p><p><small>Import takes FIT, GPX and Garmin's zip files.</small></p>`;
 }
 /** Phones hand over their list of voices a moment after the page opens, so this runs again when it arrives. */
 function fillVoices(){
@@ -308,9 +309,18 @@ async function syncStrava(){
   for(const r of fresh)await suggest(r);
   return fresh.length;
 }
+const quiet=()=>!isLive()&&!pending&&/^#\/(today|plan|activity)?$/.test(location.hash||'#/');
 async function autoSync(){
-  if(!Strava.connected()||isLive()||pending||Date.now()-(Strava.T.synced||0)<6e5)return;
-  try{await syncStrava();if(!isLive()&&!pending&&/^#\/(today|plan|activity)?$/.test(location.hash||'#/'))render()}
+  if(isLive()||pending)return;
+  const due=x=>x.connected()&&Date.now()-(x.T.synced||0)>=6e5;
+  if(due(Garmin)){
+    let n=0;
+    try{n=await Garmin.sync(addImported)}
+    catch(e){n=e.added||0;if(e instanceof Garmin.GarminError){if(e.code&&e.code!=='busy'&&!isLive())toast(e.message)}else console.error(e)}
+    if(n){if(quiet())render();if(!isLive())toast(`${n} new run${n===1?'':'s'} from Garmin`)}
+  }
+  if(!due(Strava)||isLive()||pending)return;
+  try{await syncStrava();if(quiet())render()}
   catch(e){if(e instanceof Strava.StravaError){if(e.status)toast(e.message)}else console.error(e)}
 }
 function vStrava(){
@@ -347,6 +357,29 @@ async function connect(code,state){
 }
 
 /* ---------- Garmin ---------- */
+const SETUP=new URL('garmin-setup.html',location.href.split(/[?#]/)[0]).href;
+async function vSync(){
+  const T=Garmin.T,h=head('Garmin sync','#/settings');
+  if(Garmin.connected())return h+`<p>Connected. New runs from your watch come in each time you open the app, and tick off the workout planned for that day.</p><p class="mute">${T.synced?`Last synced ${new Date(T.synced).toLocaleString(undefined,{day:'numeric',month:'short',hour:'numeric',minute:'2-digit'})}`:'Not synced yet'}</p>
+    <button data-a="garmin-sync" class="primary wide">Sync now</button>
+    <div class="note"><p>Your watch has to send the run to Garmin Connect first. A synced run you delete here stays on Garmin and won't come back.</p></div>
+    <button data-a="garmin-off" class="plain danger">Disconnect</button>`;
+  const pass=await Garmin.password();
+  return h+`<p>Bring runs in from your watch automatically. It's free, but needs setting up once, on a computer.</p>
+  <h2>1. Open the setup page on your computer</h2><p style="overflow-wrap:anywhere"><b>${esc(SETUP.replace(/^https?:\/\//,''))}</b></p><button data-a="setup-share">Share the link</button>
+  <form data-f="garmin"><h2>2. Use this password when it asks</h2><label><span>APP_PASSWORD</span><input name="pass" value="${esc(pass)}" minlength="16" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" required></label><p><small>Type it into Cloudflare exactly, dashes included. You don't need to remember it.</small></p>
+  <h2>3. Enter your go-between's address</h2><label><span>Address</span><input name="url" inputmode="url" placeholder="second-wind.yourname.workers.dev" value="${esc((T.url||'').replace('https://',''))}" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" required></label>
+  <p class="danger" id="err" role="alert"></p><button class="primary wide">Connect</button></form>
+  <p><small>The first sync brings in runs from the last 90 days. The address and password stay on this device and aren't included in backups.</small></p>`;
+}
+async function onGarmin(f){
+  const err=$('#err'),b=f.querySelector('button.primary'),url=Garmin.address(f.url.value);err.textContent='';
+  if(!url)return err.textContent="That doesn't look like an address. It should end in workers.dev.";
+  b.disabled=true;b.textContent='Connecting…';
+  try{await Garmin.connect(url,f.pass.value.trim())}
+  catch(e){if(!(e instanceof Garmin.GarminError))throw e;err.textContent=e.message;b.disabled=false;b.textContent='Connect';return}
+  await render();await ACT['garmin-sync']();
+}
 const soon=()=>S.plan?S.plan.workouts.filter(w=>w.date>=today()&&w.date<=C.addDays(today(),13)&&!w.done&&!w.skipped):[];
 function vGarmin(){
   const n=soon().length;
@@ -354,21 +387,21 @@ function vGarmin(){
   ${n?`<p>This saves your next two weeks as ${n} workout file${n===1?'':'s'} in one zip.</p><button data-a="watch-all" class="primary wide">Get workout files</button>`:'<p>Build a plan first, then its workouts can go to your watch.</p>'}
   <ol style="padding-left:1.3em"><li>Get the zip onto a computer, for example by AirDrop, email or a cloud folder, and unzip it.</li><li>Plug the watch in with its charging cable. On Windows it shows up in File Explorer. On a Mac, use a free app such as OpenMTP.</li><li>Copy the .fit files into the watch's <b>GARMIN/NewFiles</b> folder, then unplug it.</li><li>On the watch, open Run, then find them under Training, Workouts.</li></ol>
   <p><small>Try one file first to check your watch accepts it. If it doesn't show up, restart the watch, or copy the file into GARMIN/Workouts instead. Hard steps carry a pace range, and easy steps don't, so the watch won't nag you. If you change your plan or paces, send the files again.</small></p>
-  <h2>Bring runs back</h2><ol style="padding-left:1.3em"><li>On the Garmin Connect website, open the run.</li><li>Open the gear menu and choose <b>Export File</b>. This keeps heart rate, and works for treadmill runs too.</li><li>Import that zip here. There's no need to unzip it.</li></ol>
+  <h2>Bring runs back</h2>${Garmin.connected()?'<p>Garmin sync is on, so new runs come in by themselves.</p>':'<p>Garmin sync can do this for you each time you open the app.</p>'}<a class="btn wide" href="#/sync">Garmin sync</a><h2>Or bring in one file</h2><ol style="padding-left:1.3em"><li>On the Garmin Connect website, open the run.</li><li>Open the gear menu and choose <b>Export File</b>. This keeps heart rate, and works for treadmill runs too.</li><li>Import that zip here. There's no need to unzip it.</li></ol>
   <label class="btn wide" style="margin:0">Import runs<input type="file" data-c="gpx" multiple></label>
   <p><small>The run counts towards the workout planned for that day.</small></p>`;
 }
 
 /* ---------- routing ---------- */
 const ROUTES={today:vToday,plan:vPlan,workout:vWorkout,setup:vSetup,start:vStart,save:vSave,log:vLog,activity:id=>id?vRun(id):vActivity(),settings:vSettings,
-  race:vRace,garmin:vGarmin,strava:vStrava,edit:id=>{const r=S.runs.find(x=>x.id===id);return r?head('Edit run',`#/activity/${esc(id)}`)+runForm(r,'edit'):vActivity()}};
+  race:vRace,garmin:vGarmin,sync:vSync,strava:vStrava,edit:id=>{const r=S.runs.find(x=>x.id===id);return r?head('Edit run',`#/activity/${esc(id)}`)+runForm(r,'edit'):vActivity()}};
 let lastPath,seq=0;
 async function render(){
   if(pending&&location.hash!=='#/save')return location.replace('#/save'); // a finished run has to be saved or discarded first
   const [,name='today',arg]=decodeURIComponent(location.hash).split('/'),me=++seq,html=await (ROUTES[name]||vToday)(arg);
   if(me!==seq)return; // a newer screen was asked for while this one loaded
   view.innerHTML=html;
-  const tab={today:'today',settings:'today',strava:'today',garmin:'plan',race:'plan',setup:'plan',plan:'plan',workout:'plan',start:'start'}[name]||'activity';
+  const tab={today:'today',settings:'today',strava:'today',sync:'today',garmin:'plan',race:'plan',setup:'plan',plan:'plan',workout:'plan',start:'start'}[name]||'activity';
   document.querySelectorAll('#tabs a').forEach(a=>a.getAttribute('href')==='#/'+tab?a.setAttribute('aria-current','page'):a.removeAttribute('aria-current'));
   document.body.classList.toggle('modal',name==='save'&&!!pending||isLive());
   if(lastPath!==location.hash){scrollTo(0,0);lastPath=location.hash}
@@ -393,6 +426,14 @@ const ACT={
   async watch(b){const w=workout(b.dataset.id);await share(F.fitName(w),'application/octet-stream',F.workoutFit(w,S.settings.vdot,S.plan.goal))},
   async 'watch-all'(){const ws=soon();await share(`workouts-${today()}.zip`,'application/zip',F.zip(ws.map((w,i)=>[F.fitName(w),F.workoutFit(w,S.settings.vdot,S.plan.goal,Date.now()+i*1000)])))},
   async unlink(b){const w=S.plan?.workouts.find(w=>w.done===b.dataset.id);if(w){w.done=null;await savePlan();if(S.runs.find(r=>r.id===b.dataset.id)?.source==='strava')await Strava.setOwn(b.dataset.id,{nolink:true})}render()},
+  async 'garmin-sync'(){
+    toast('Syncing. The first time can take a few minutes…');
+    try{const n=await Garmin.sync(addImported);toast(n?`${n} new run${n===1?'':'s'} from Garmin`:'Up to date')}
+    catch(e){if(!(e instanceof Garmin.GarminError))throw e;toast(e.added?`${e.added} new run${e.added===1?'':'s'} so far. ${e.message}`:e.message)}
+    if(location.hash==='#/sync')render();
+  },
+  async 'garmin-off'(){if(!confirm('Disconnect Garmin? Runs already here are kept.'))return;await Garmin.disconnect();render();toast('Disconnected')},
+  async 'setup-share'(){if(navigator.share)try{return await navigator.share({title:'second wind: Garmin setup',url:SETUP})}catch(e){if(e.name==='AbortError')return}await navigator.clipboard.writeText(SETUP);toast('Link copied')},
   async 'strava-sync'(){toast('Syncing…');const n=await syncStrava();toast(n?`${n} new run${n===1?'':'s'} from Strava`:'Up to date');render()},
   async 'strava-off'(){if(!confirm('Disconnect Strava? Its runs will be removed from this app. They stay on Strava.'))return;await Strava.disconnect();delete S.settings.suggest;await saveSettings();render();toast('Disconnected. Strava data on this device was deleted.')},
   async copy(){await navigator.clipboard.writeText($('#code').value);toast('Copied')},
@@ -403,7 +444,7 @@ const ACT={
 };
 view.addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(b)Promise.resolve(ACT[b.dataset.a]?.(b)).catch(fail)});
 view.addEventListener('submit',e=>{e.preventDefault();const f=e.target;
-  ({setup:onSetup,run:onRun,
+  ({setup:onSetup,run:onRun,garmin:onGarmin,
    race:async f=>{const p=S.plan,w=p.workouts.find(w=>w.type==='race');p.raceName=f.raceName.value.trim();p.place=f.place.value.trim();if(w)w.title=p.raceName||C.GOALS[p.goal];await savePlan();go('#/plan');toast('Race details saved')},
    strava:async f=>{location.href=await Strava.authorise(f.cid.value.trim(),f.secret.value.trim())},
    code:async f=>{const [c,s]=f.code.value.trim().split('.');await connect(c,s);render()},
@@ -430,9 +471,18 @@ view.addEventListener('change',async e=>{
 });
 function fail(x){if(x instanceof Strava.StravaError)return toast(x.message);console.error(x);toast("That didn't save. Your phone may be out of storage.")}
 
+/* Installed on an iPhone, the page starts under the status bar but iOS measures it as if it didn't, so anything fixed to
+   the bottom stops short by the status bar's height. This measures the gap, and is 0 wherever there is none. */
+function reachBottom(){
+  const probe=document.createElement('i');probe.style.cssText='position:fixed;bottom:0;height:env(safe-area-inset-top);width:0';document.body.append(probe);
+  const box=probe.getBoundingClientRect(),gap=Math.round(screen.height-box.bottom);probe.remove();
+  document.documentElement.style.setProperty('--drop',(navigator.standalone&&box.height>0&&innerHeight>innerWidth&&gap>0&&gap<=box.height+2?gap:0)+'px');
+}
+reachBottom();for(const e of ['resize','pageshow'])addEventListener(e,reachBottom);
+
 /* ---------- open ---------- */
 try{
-  await load();await Strava.init();
+  await load();await Strava.init();await Garmin.init();
   const stop=await fromStrava();
   const x=await get('kv','live');
   if(x){if(Date.now()-x.saved<864e5||x.k.dist>100||x.indoor)recover(x,finished);else await del('kv','live')}

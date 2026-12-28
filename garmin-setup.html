@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="style.css">
+<title>Garmin sync setup, second wind</title>
+<style>main{padding-bottom:60px}ol{padding-left:1.4em}li{margin:10px 0}code{font:inherit;font-weight:600;background:var(--card);border:1px solid var(--line);border-radius:6px;padding:1px 6px;overflow-wrap:anywhere}</style>
+</head>
+<body>
+<main>
+<h1><img class="logo" src="icons/logo.svg" alt="">Garmin sync setup</h1>
+<p>You do this once, on a computer. Keep second wind open on your phone at <b>Settings, Garmin sync</b>, because you'll need the password it shows.</p>
+<div class="note warn"><p>Your Garmin key can also read health data such as sleep and heart rate. Treat it like a password: only ever paste it into Cloudflare, never into a chat, an email or GitHub.</p></div>
+
+<h2>1. Make the go-between</h2>
+<ol>
+<li>Sign up or log in at <a href="https://dash.cloudflare.com" target="_blank" rel="noopener">dash.cloudflare.com</a>. The free plan is enough. Skip anything about adding a website.</li>
+<li>Go to <b>Workers &amp; Pages</b> and choose <b>Create application</b>.</li>
+<li>Choose <b>Start with Hello World</b>. Name it <code>second-wind</code>, then choose <b>Deploy</b>.</li>
+</ol>
+
+<h2>2. Paste in the code</h2>
+<ol>
+<li>Copy the code: <button id="copy" type="button">Copy the code</button> <span id="done" role="status"></span></li>
+<li>In Cloudflare, open the <b>second-wind</b> Worker and choose <b>Edit code</b>.</li>
+<li>Delete everything in the editor, paste the code, then choose <b>Deploy</b>.</li>
+</ol>
+
+<h2>3. Get your Garmin key</h2>
+<ol>
+<li>Open <a href="https://connect.garmin.com/app/settings/personalApiToken" target="_blank" rel="noopener">Garmin's Personal API key page</a> and log in.</li>
+<li>Choose <b>Create Key</b>, read and accept the terms, and pick <b>one year</b>.</li>
+<li>Choose <b>Create</b>. Garmin shows the key only once, so leave that tab open until the next step is done.</li>
+</ol>
+
+<h2>4. Save two secrets</h2>
+<ol>
+<li>In Cloudflare, open the Worker's <b>Settings</b> and find <b>Variables and Secrets</b>.</li>
+<li>Choose <b>Add</b> and set the type to <b>Secret</b>. Name it <code>GARMIN_KEY</code> and paste the key from Garmin as the value.</li>
+<li>Add another <b>Secret</b> named <code>APP_PASSWORD</code>. Type in the password shown on your phone, dashes included.</li>
+<li>Choose <b>Deploy</b>.</li>
+</ol>
+
+<h2>5. Connect your phone</h2>
+<ol>
+<li>Open the Worker's address, which ends in <b>workers.dev</b>. It should say both secrets are <b>set</b>.</li>
+<li>On your phone, type that address into second wind and tap <b>Connect</b>.</li>
+</ol>
+<p>Your runs from the last 90 days come in first. After that, new ones arrive whenever you open the app.</p>
+
+<h2>Next year</h2>
+<p>Garmin emails you about a week before the key expires. Make a new one, then replace the value of <code>GARMIN_KEY</code> in Cloudflare. To cut off access at any time, delete the key on Garmin's page.</p>
+</main>
+<script type="module">
+const b=document.querySelector('#copy'),s=document.querySelector('#done');
+b.onclick=async()=>{
+  try{const r=await fetch('garmin-relay.js',{cache:'no-cache'});if(!r.ok)throw 0;await navigator.clipboard.writeText(await r.text());s.textContent='Copied'}
+  catch{s.innerHTML='That didn\'t work. <a href="garmin-relay.js" target="_blank">Open the code</a>, then select all and copy it.'}
+};
+</script>
+</body>
+</html>
