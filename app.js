@@ -222,7 +222,7 @@ function vActivity(){
   ${tops.length?`<h2>Best times</h2><table><tbody>${tops.map(t=>`<tr><td><b>${t.n}</b></td><td class="num">${C.fmtTime(t.s)}</td><td><a href="#/activity/${esc(t.r.id)}">${nice(dayOf(t.r),{day:'numeric',month:'short',year:'numeric'})}</a></td></tr>`).join('')}</tbody></table>`:''}
   ${tops.length&&S.runs.some(r=>r.source==='strava')?'<p><small>Best times leave out runs synced from Strava.</small></p>':''}
   <h2>Runs</h2><ul class="list">${list.map(r=>`<li><a href="#/activity/${esc(r.id)}"><span class="t"><b>${esc(r.title)}</b><small>${nice(dayOf(r),{weekday:'short',day:'numeric',month:'short'})}, ${C.fmtTime(r.s)}, ${C.fmtPace(r.s/r.m*1000,u())} /${u()}</small></span><b class="num" style="font-size:1.35rem">${pretty(r.m,2)}</b></a></li>`).join('')}</ul>
-  ${S.runs.length>list.length?'<button data-a="all" class="plain">Show all runs</button>':''}<p><a class="btn" href="#/log">Add a past run</a></p>`;
+  ${S.runs.length>list.length?'<button data-a="all" class="plain">Show all runs</button>':''}${Garmin.connected()?'<p><small>Pull down from the top to check Garmin for new runs.</small></p>':''}<p><a class="btn" href="#/log">Add a past run</a></p>`;
 }
 const tried=new Set(); // Strava runs whose route was asked for since the app opened
 async function vRun(id){
@@ -360,7 +360,7 @@ async function connect(code,state){
 const SETUP=new URL('garmin-setup.html',location.href.split(/[?#]/)[0]).href;
 async function vSync(){
   const T=Garmin.T,h=head('Garmin sync','#/settings');
-  if(Garmin.connected())return h+`<p>Connected. New runs from your watch come in each time you open the app, and tick off the workout planned for that day.</p><p class="mute">${T.synced?`Last synced ${new Date(T.synced).toLocaleString(undefined,{day:'numeric',month:'short',hour:'numeric',minute:'2-digit'})}`:'Not synced yet'}</p>
+  if(Garmin.connected())return h+`<p>Connected. New runs from your watch come in when you open the app or pull down on Today or Activity, and tick off the workout planned for that day.</p><p class="mute">${T.synced?`Last synced ${new Date(T.synced).toLocaleString(undefined,{day:'numeric',month:'short',hour:'numeric',minute:'2-digit'})}`:'Not synced yet'}</p>
     <button data-a="garmin-sync" class="primary wide">Sync now</button>
     <div class="note"><p>Your watch has to send the run to Garmin Connect first. A synced run you delete here stays on Garmin and won't come back.</p></div>
     <h2>Missing a run?</h2><p>This looks again at the five newest runs Garmin has for you, and shows what it finds.</p><button data-a="garmin-check">Check my newest runs</button><div id="found" role="status"></div>
@@ -404,6 +404,7 @@ async function render(){
   view.innerHTML=html;
   const tab={today:'today',settings:'today',strava:'today',sync:'today',garmin:'plan',race:'plan',setup:'plan',plan:'plan',workout:'plan',start:'start'}[name]||'activity';
   document.querySelectorAll('#tabs a').forEach(a=>a.getAttribute('href')==='#/'+tab?a.setAttribute('aria-current','page'):a.removeAttribute('aria-current'));
+  document.documentElement.classList.toggle('pulls',pullable());
   document.body.classList.toggle('modal',name==='save'&&!!pending||isLive());
   if(lastPath!==location.hash){scrollTo(0,0);lastPath=location.hash}
   if(name==='setup')setupFields();
@@ -480,6 +481,31 @@ view.addEventListener('change',async e=>{
   }catch(x){fail(x)}
 });
 function fail(x){if(x instanceof Strava.StravaError)return toast(x.message);console.error(x);toast("That didn't save. Your phone may be out of storage.")}
+
+/* ---------- pull down to sync, on Today and Activity ---------- */
+const PULL=90,pullable=()=>(Garmin.connected()||Strava.connected())&&!isLive()&&!pending&&/^#\/(today|activity)?$/.test(location.hash||'#/');
+let from=null,pulled=0,syncing=false;
+function showPull(text,go=false){const e=$('#pull');e.hidden=!text;if(text&&e.textContent!==text)e.textContent=text;e.classList.toggle('go',go)}
+addEventListener('touchstart',e=>{const t=e.touches[0];from=e.touches.length===1&&!syncing&&scrollY<=0&&pullable()?{x:t.clientX,y:t.clientY}:null;pulled=0},{passive:true});
+addEventListener('touchmove',e=>{
+  if(!from)return;
+  const t=e.touches[0],y=t.clientY-from.y;
+  if(e.touches.length>1||y<-8||scrollY>0||pulled===0&&Math.abs(t.clientX-from.x)>Math.max(12,y)){from=null;return showPull('')} // scrolling, zooming or swiping sideways
+  pulled=y;showPull(y<24?'':y<PULL?'Pull down to sync':'Let go to sync',y>=PULL);
+},{passive:true});
+addEventListener('touchcancel',()=>{if(from){from=null;showPull('')}});
+addEventListener('touchend',()=>{if(!from)return;from=null;if(pulled>=PULL&&pullable())pullSync();else showPull('')});
+async function pullSync(){
+  syncing=true;showPull('Syncing…',true);let n=0,text='';
+  try{
+    if(Garmin.connected())n+=await Garmin.sync(addImported);
+    if(Strava.connected())n+=await syncStrava();
+  }catch(e){n+=e.added||0;if(e instanceof Garmin.GarminError||e instanceof Strava.StravaError)text=e.message;else{console.error(e);text="That sync didn't work. Try again."}}
+  finally{syncing=false;showPull('')}
+  if(isLive()||pending)return;
+  if(n&&quiet())render();
+  toast([n&&`${n} new run${n===1?'':'s'}`,text].filter(Boolean).join('. ')||'Up to date');
+}
 
 /* ---------- open ---------- */
 try{
