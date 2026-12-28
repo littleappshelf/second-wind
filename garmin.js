@@ -40,23 +40,42 @@ async function runs(){
   if(!Array.isArray(list)){const e=new GarminError("That address isn't answering like the go-between. Check the address and the code in Cloudflare.");e.code='unknown';throw e}
   return list;
 }
+/** Fetches one run and saves it. Says what became of it: added, here (already), or unreadable. */
+async function bring(id,add){
+  let r=null;
+  try{for(const [name,b] of await unzip(await (await call('/runs/'+id)).arrayBuffer()))if(/\.fit$/i.test(name))r??=runFromFit(b)}
+  catch(e){if(e instanceof GarminError&&e.code!=='missing')throw e;console.warn(e)}
+  if(!r)return {what:'unreadable'};
+  return {what:connected()&&await add(r)?'added':'here',start:r.start,m:r.m};
+}
 let busy=null;
+const alone=job=>busy??=job().finally(()=>busy=null);
 /** Fetches runs from the last 90 days that haven't been seen. add(run) saves one and returns false when it was already here. */
-export const sync=add=>busy??=run(add).finally(()=>busy=null);
-async function run(add){
+export const sync=add=>alone(async()=>{
   let n=0;
-  const seen=new Set(T.seen),list=(await runs()).filter(a=>/^\d+$/.test(a.id)&&!seen.has(a.id));
-  for(const {id} of list){
-    let bytes;
-    try{bytes=await (await call('/runs/'+id)).arrayBuffer()}
-    catch(e){if(e.code==='missing'){await done(id);continue}e.added=n;throw e} // the rest are picked up next time
+  const seen=new Set(T.seen);
+  for(const {id} of (await runs()).filter(a=>/^\d+$/.test(a.id)&&!seen.has(a.id))){
+    let x;try{x=await bring(id,add)}catch(e){e.added=n;throw e} // the rest are picked up next time
     if(!connected())return n; // disconnected while this was loading
-    let r=null;
-    try{for(const [name,b] of await unzip(bytes))if(/\.fit$/i.test(name))r??=runFromFit(b)}catch(e){console.warn(e)}
-    if(r&&await add(r))n++;
-    await done(id);
+    if(x.what==='added')n++;
+    await note(id,x.what);
   }
   T.synced=Date.now();await save();
   return n;
+});
+const TRIES=20;
+/** A run Garmin hasn't finished preparing can't be read yet, so it is tried again on later syncs before giving up. */
+async function note(id,what){
+  const bad={...T.bad};
+  if(what==='unreadable'&&(bad[id]=(bad[id]||0)+1)<TRIES){T.bad=bad;return save()}
+  delete bad[id];T.bad=bad;T.seen=[...(T.seen||[]).filter(x=>x!==id),id].slice(-1000);await save();
 }
-async function done(id){T.seen=[...T.seen||[],id].slice(-1000);await save()}
+/** Looks again at Garmin's five newest runs, seen or not, and says what became of each. */
+export const recheck=async add=>{
+  await busy?.catch(()=>{});
+  return alone(async()=>{
+    const list=(await runs()).filter(a=>/^\d+$/.test(a.id)).sort((a,b)=>b.id-a.id).slice(0,5),out=[];
+    for(const {id} of list){const x=await bring(id,add);if(!connected())break;await note(id,x.what);out.push(x)}
+    return out;
+  });
+};

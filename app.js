@@ -312,14 +312,14 @@ async function syncStrava(){
 const quiet=()=>!isLive()&&!pending&&/^#\/(today|plan|activity)?$/.test(location.hash||'#/');
 async function autoSync(){
   if(isLive()||pending)return;
-  const due=x=>x.connected()&&Date.now()-(x.T.synced||0)>=6e5;
-  if(due(Garmin)){
+  const due=(x,wait)=>x.connected()&&Date.now()-(x.T.synced||0)>=wait;
+  if(due(Garmin,12e4)){
     let n=0;
     try{n=await Garmin.sync(addImported)}
     catch(e){n=e.added||0;if(e instanceof Garmin.GarminError){if(e.code&&e.code!=='busy'&&!isLive())toast(e.message)}else console.error(e)}
     if(n){if(quiet())render();if(!isLive())toast(`${n} new run${n===1?'':'s'} from Garmin`)}
   }
-  if(!due(Strava)||isLive()||pending)return;
+  if(!due(Strava,6e5)||isLive()||pending)return;
   try{await syncStrava();if(quiet())render()}
   catch(e){if(e instanceof Strava.StravaError){if(e.status)toast(e.message)}else console.error(e)}
 }
@@ -363,6 +363,7 @@ async function vSync(){
   if(Garmin.connected())return h+`<p>Connected. New runs from your watch come in each time you open the app, and tick off the workout planned for that day.</p><p class="mute">${T.synced?`Last synced ${new Date(T.synced).toLocaleString(undefined,{day:'numeric',month:'short',hour:'numeric',minute:'2-digit'})}`:'Not synced yet'}</p>
     <button data-a="garmin-sync" class="primary wide">Sync now</button>
     <div class="note"><p>Your watch has to send the run to Garmin Connect first. A synced run you delete here stays on Garmin and won't come back.</p></div>
+    <h2>Missing a run?</h2><p>This looks again at the five newest runs Garmin has for you, and shows what it finds.</p><button data-a="garmin-check">Check my newest runs</button><div id="found" role="status"></div>
     <button data-a="garmin-off" class="plain danger">Disconnect</button>`;
   const pass=await Garmin.password();
   return h+`<p>Bring runs in from your watch automatically. It's free, but needs setting up once, on a computer.</p>
@@ -431,6 +432,15 @@ const ACT={
     try{const n=await Garmin.sync(addImported);toast(n?`${n} new run${n===1?'':'s'} from Garmin`:'Up to date')}
     catch(e){if(!(e instanceof Garmin.GarminError))throw e;toast(e.added?`${e.added} new run${e.added===1?'':'s'} so far. ${e.message}`:e.message)}
     if(location.hash==='#/sync')render();
+  },
+  async 'garmin-check'(b){
+    const box=$('#found'),SAY={added:'Added just now',here:'Already in second wind'};b.disabled=true;box.innerHTML='<p>Checking…</p>';
+    try{
+      const l=await Garmin.recheck(addImported);
+      box.innerHTML=l.length?`<ul class="list" style="margin-top:12px">${l.map(x=>`<li><div class="t" style="padding:12px 14px"><b>${x.start?`${nice(C.ymd(new Date(x.start)),{weekday:'short',day:'numeric',month:'short'})}, ${new Date(x.start).toLocaleTimeString(undefined,{hour:'numeric',minute:'2-digit'})}, ${pretty(x.m,2)}`:'A run second wind couldn\'t read'}</b><br><small>${SAY[x.what]||'It will be tried again at the next sync'}</small></div></li>`).join('')}</ul><p>If your run isn't in this list, Garmin hasn't passed it on yet. Check that it shows in Garmin Connect as a type of run.</p>`
+        :"<p>Garmin has no runs for you in the last 90 days. Check that your runs show in Garmin Connect.</p>";
+    }catch(e){box.innerHTML='';if(!(e instanceof Garmin.GarminError))throw e;toast(e.message)}
+    b.disabled=false;
   },
   async 'garmin-off'(){if(!confirm('Disconnect Garmin? Runs already here are kept.'))return;await Garmin.disconnect();render();toast('Disconnected')},
   async 'setup-share'(){if(navigator.share)try{return await navigator.share({title:'second wind: Garmin setup',url:SETUP})}catch(e){if(e.name==='AbortError')return}await navigator.clipboard.writeText(SETUP);toast('Link copied')},
