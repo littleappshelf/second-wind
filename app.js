@@ -357,29 +357,38 @@ async function connect(code,state){
 }
 
 /* ---------- Garmin ---------- */
-const SETUP=new URL('garmin-setup.html',location.href.split(/[?#]/)[0]).href;
+const INSTALL='https://deploy.workers.cloudflare.com/?url=https://github.com/littleappshelf/second-wind/tree/main/garmin-relay';
+const KEYS='https://connect.garmin.com/app/settings/personalApiToken';
+const keyBox=`<label><span>Garmin key</span><input name="key" type="password" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" required></label>`;
 async function vSync(){
   const T=Garmin.T,h=head('Garmin sync','#/settings');
   if(Garmin.connected())return h+`<p>Connected. New runs from your watch come in each time you open the app, and tick off the workout planned for that day.</p><p class="mute">${T.synced?`Last synced ${new Date(T.synced).toLocaleString(undefined,{day:'numeric',month:'short',hour:'numeric',minute:'2-digit'})}`:'Not synced yet'}</p>
     <button data-a="garmin-sync" class="primary wide">Sync now</button>
     <div class="note"><p>Your watch has to send the run to Garmin Connect first. A synced run you delete here stays on Garmin and won't come back.</p></div>
+    <h2>Change your Garmin key</h2><p>Keys last up to a year. When yours runs out, <a href="${KEYS}" target="_blank" rel="noopener">make a new one</a> and paste it here.</p>
+    <form data-f="garmin">${keyBox}<p class="danger" id="err" role="alert"></p><button class="wide">Save key</button></form>
     <button data-a="garmin-off" class="plain danger">Disconnect</button>`;
-  const pass=await Garmin.password();
-  return h+`<p>Bring runs in from your watch automatically. It's free, but needs setting up once, on a computer.</p>
-  <h2>1. Open the setup page on your computer</h2><p style="overflow-wrap:anywhere"><b>${esc(SETUP.replace(/^https?:\/\//,''))}</b></p><button data-a="setup-share">Share the link</button>
-  <form data-f="garmin"><h2>2. Use this password when it asks</h2><label><span>APP_PASSWORD</span><input name="pass" value="${esc(pass)}" minlength="16" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" required></label><p><small>Type it into Cloudflare exactly, dashes included. You don't need to remember it.</small></p>
-  <h2>3. Enter your go-between's address</h2><label><span>Address</span><input name="url" inputmode="url" placeholder="second-wind.yourname.workers.dev" value="${esc((T.url||'').replace('https://',''))}" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" required></label>
+  return h+`<p>Bring runs in from your watch automatically. It's free, and you set it up once, right here.</p>
+  <h2>1. Install the go-between</h2><p>Garmin won't talk to web apps directly, so a small helper passes your runs along. It runs on your own free Cloudflare account and gets saved to your GitHub.</p>
+  <a class="btn wide" href="${INSTALL}" target="_blank" rel="noopener">Install on Cloudflare</a>
+  <p>Sign in, keep the suggested settings, and deploy. When it finishes, copy the address ending in <b>workers.dev</b>.</p>
+  <form data-f="garmin"><label><span>Address</span><input name="url" inputmode="url" placeholder="second-wind.yourname.workers.dev" value="${esc((T.url||'').replace('https://',''))}" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" required></label>
+  <h2>2. Add your Garmin key</h2><p>Choose <b>Create Key</b>, pick one year, then copy the key. Garmin shows it only once.</p>
+  <a class="btn wide" href="${KEYS}" target="_blank" rel="noopener">Get a key from Garmin</a>
+  ${keyBox}
+  <div class="note warn"><p>This key can also read your Garmin health data, such as sleep and heart rate. Treat it like a password. second wind only uses it to fetch runs.</p></div>
   <p class="danger" id="err" role="alert"></p><button class="primary wide">Connect</button></form>
-  <p><small>The first sync brings in runs from the last 90 days. The address and password stay on this device and aren't included in backups.</small></p>`;
+  <p><small>The first sync brings in runs from the last 90 days. The address and key stay on this device, aren't included in backups, and are only used through your own go-between. To cut off access at any time, delete the key on Garmin's page.</small></p>`;
 }
 async function onGarmin(f){
-  const err=$('#err'),b=f.querySelector('button.primary'),url=Garmin.address(f.url.value);err.textContent='';
+  const err=$('#err'),b=f.querySelector('button'),label=b.textContent,url=f.url?Garmin.address(f.url.value):Garmin.T.url;err.textContent='';
   if(!url)return err.textContent="That doesn't look like an address. It should end in workers.dev.";
   b.disabled=true;b.textContent='Connecting…';
-  try{await Garmin.connect(url,f.pass.value.trim())}
-  catch(e){if(!(e instanceof Garmin.GarminError))throw e;err.textContent=e.message;b.disabled=false;b.textContent='Connect';return}
+  try{await Garmin.connect(url,f.key.value.trim())}
+  catch(e){b.disabled=false;b.textContent=label;if(!(e instanceof Garmin.GarminError))throw e;err.textContent=e.message;return}
   await render();await ACT['garmin-sync']();
 }
+view.addEventListener('change',e=>{if(e.target.matches('[data-f=garmin] [name=url]')){const url=Garmin.address(e.target.value);if(url)Garmin.remember(url).catch(fail)}});
 const soon=()=>S.plan?S.plan.workouts.filter(w=>w.date>=today()&&w.date<=C.addDays(today(),13)&&!w.done&&!w.skipped):[];
 function vGarmin(){
   const n=soon().length;
@@ -433,7 +442,6 @@ const ACT={
     if(location.hash==='#/sync')render();
   },
   async 'garmin-off'(){if(!confirm('Disconnect Garmin? Runs already here are kept.'))return;await Garmin.disconnect();render();toast('Disconnected')},
-  async 'setup-share'(){if(navigator.share)try{return await navigator.share({title:'second wind: Garmin setup',url:SETUP})}catch(e){if(e.name==='AbortError')return}await navigator.clipboard.writeText(SETUP);toast('Link copied')},
   async 'strava-sync'(){toast('Syncing…');const n=await syncStrava();toast(n?`${n} new run${n===1?'':'s'} from Strava`:'Up to date');render()},
   async 'strava-off'(){if(!confirm('Disconnect Strava? Its runs will be removed from this app. They stay on Strava.'))return;await Strava.disconnect();delete S.settings.suggest;await saveSettings();render();toast('Disconnected. Strava data on this device was deleted.')},
   async copy(){await navigator.clipboard.writeText($('#code').value);toast('Copied')},
