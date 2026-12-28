@@ -4,7 +4,7 @@
    Needs two secrets, set in Cloudflare under Settings, Variables and Secrets. Never write them in this file.
      GARMIN_KEY    your Garmin Connect Personal API key
      APP_PASSWORD  the password second wind shows you (16 characters or more) */
-const APP='https://88k7d2cw27-spec.github.io';
+const APP='https://littleappshelf.github.io';
 const GARMIN='https://personal.connectapi.garmin.com';
 
 class Problem extends Error{constructor(code,status){super(code);this.status=status}}

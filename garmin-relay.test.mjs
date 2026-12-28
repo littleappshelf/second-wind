@@ -23,7 +23,7 @@ async function setup(over={}){
 test('lists runs only, with nothing personal in the reply',async()=>{
   const {ask,calls}=await setup(),r=await ask('/runs?from=2026-10-01');
   assert.equal(r.status,200);assert.deepEqual(JSON.parse(r.text),[{id:'11',type:'running'},{id:'12',type:'treadmill_running'}]);
-  assert.equal(r.h.get('access-control-allow-origin'),'https://88k7d2cw27-spec.github.io');
+  assert.equal(r.h.get('access-control-allow-origin'),'https://littleappshelf.github.io');
   assert.match(calls[1],/startDate=2026-10-01/);
   await ask('/runs?from=2026-10-01');assert.equal(calls.filter(c=>c.endsWith('/token')).length,1,'token is reused');
 });

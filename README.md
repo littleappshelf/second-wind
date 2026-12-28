@@ -2,7 +2,7 @@
 
 A running app for phones: training plans, voice-guided runs, GPS tracking and run history.
 
-Open the app: https://88k7d2cw27-spec.github.io/second-wind/
+Open the app: https://littleappshelf.github.io/second-wind/
 
 - **iPhone or iPad:** open the link in Safari, tap Share, then Add to Home Screen.
 - **Android:** open the link in Chrome, open the menu, then Install app or Add to Home screen.
