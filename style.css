@@ -34,6 +34,7 @@ button:active,.btn:active{filter:brightness(.92)}
 .icon{padding:0;width:48px;flex:none;background:none;border-color:transparent}
 .icon svg,#tabs svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 .card{background:var(--card);border-radius:14px;padding:18px;margin:12px 0}
+.review h2{margin:0 0 8px}.review p{margin:8px 0 0}
 .num{font-family:var(--num);font-weight:600;font-variant-numeric:tabular-nums}
 .note{border-left:4px solid var(--bar);padding:4px 0 4px 14px;margin:16px 0}
 .note.warn{border-color:var(--hot-text)}

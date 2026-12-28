@@ -150,6 +150,7 @@ box.addEventListener('click',e=>{
   if(a==='lock')lockPocket();
   if(a==='finish'){
     const r={start:k.start,end:now,m:k.dist,s:k.moving,pts:k.pts,indoor:L.indoor,workoutId:L.workoutId,title:L.title,gaps:k.gaps};
+    if(L.workoutId&&L.st.steps.length>1){const st=new C.Stepper(L.st.steps,{...L.st.state(),marks:[...L.st.marks]});st.skip(k.dist,k.moving);r.marks={w:L.workoutId,list:st.marks}} // a copy, because Keep running can still carry on
     window.speechSynthesis?.cancel();store();clearInterval(timer);stopGps();done(r);return;
   }
   store();tick();

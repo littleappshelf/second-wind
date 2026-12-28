@@ -3,6 +3,7 @@ import * as C from './core.js';
 import {S,load,get,del,saveSettings,savePlan,saveRun,removeRun,track,backup,restore} from './store.js';
 import {esc,profile,stepLen,stepName,paceRange,routeMap} from './ui.js';
 import * as F from './fit.js';
+import {review} from './review.js';
 import * as Strava from './strava.js';
 import * as Garmin from './garmin.js';
 import {gps,startGps,stopGps,begin,recover,close,isLive,say,voices} from './live.js';
@@ -47,7 +48,7 @@ function vToday(){
   const left=p.raceDate&&C.daysBetween(d,p.raceDate);
   return head(nice(d,{weekday:'long',day:'numeric',month:'short'}))+fitnessNote()+
     (w&&!w.done&&!w.skipped?workoutCard(w,w.type==='race'?'Race day':"Today's run")
-    :w?.done?`<div class="card"><h1>${esc(w.title)} done</h1><p>${next?`Next up: ${esc(next.title)} on ${nice(next.date,{weekday:'long'})}.`:'That was the last run in your plan. Congratulations!'}</p>${S.runs.some(r=>r.id===w.done)?`<a class="btn" href="#/activity/${esc(w.done)}">See your run</a>`:''}</div>`
+    :w?.done?`<div class="card"><h1>${esc(w.title)} done</h1><p>${next?`Next up: ${esc(next.title)} on ${nice(next.date,{weekday:'long'})}.`:'That was the last run in your plan. Congratulations!'}</p>${S.runs.some(r=>r.id===w.done)?`<a class="btn" href="#/activity/${esc(w.done)}">See how it went</a>`:''}</div>`
     :next?`<div class="card"><h1>${w?'Skipped today':'Rest day'}</h1><p>Next up: <a href="#/workout/${esc(next.id)}">${esc(next.title)}</a> on ${nice(next.date,{weekday:'long',day:'numeric',month:'short'})}.</p></div>`
     :`<div class="card"><h1>Plan finished</h1><p>Take a few easy days, then pick the next goal.</p><a class="btn primary" href="#/setup">Build a new plan</a></div>`)+
     `<h2>This week</h2><div class="week">${strip}</div><div class="row" style="justify-content:space-between"><span><b class="num">${pretty(st.m)}</b> of ${pretty(plan,0)}</span></div><div class="bar"><i style="width:${Math.min(100,st.m/(plan||1)*100)}%"></i></div>`+
@@ -76,7 +77,7 @@ function vWorkout(id){
   const mon=C.monday(w.date),opts=DAY.map((n,i)=>C.addDays(mon,i)).filter(d=>d===w.date||d>=today()&&(!S.plan.raceDate||d<S.plan.raceDate));
   return head(esc(w.title),'#/plan')+`<p class="mute">${nice(w.date)}, ${lengthOf(w)}</p>${profile(w.steps,S.settings.vdot,S.plan.goal)}<p>${esc(w.why)}</p>${w.type==='race'?place():''}
   <ul class="steps">${w.steps.map(s=>s.repeat?`<li class="rep"><b>Repeat ${s.repeat} times</b><ul>${s.steps.map(stepRow).join('')}</ul></li>`:stepRow(s)).join('')}</ul>
-  ${w.done?(S.runs.some(r=>r.id===w.done)?`<a class="btn primary wide" href="#/activity/${esc(w.done)}">See your run</a>`:'<p class="tick">Done</p>'):`<a class="btn primary wide" href="#/start/${esc(id)}">Start</a>
+  ${w.done?(S.runs.some(r=>r.id===w.done)?`<a class="btn primary wide" href="#/activity/${esc(w.done)}">See how it went</a>`:'<p class="tick">Done</p>'):`<a class="btn primary wide" href="#/start/${esc(id)}">Start</a>
   ${w.type!=='race'&&opts.length>1?`<label><span>Move to another day</span><select data-c="move" data-id="${esc(id)}">${opts.map(d=>{const o=S.plan.workouts.find(x=>x.date===d&&x!==w);return `<option value="${d}" ${d===w.date?'selected':''}>${nice(d,{weekday:'long',day:'numeric',month:'short'})}${o&&!o.done?` (swap with ${esc(o.title)})`:''}</option>`}).join('')}</select></label>`:''}
   <button data-a="watch" data-id="${esc(id)}" class="wide" style="margin-top:10px">Send to Garmin watch</button>
   <div class="row" style="margin-top:10px"><a class="btn" href="#/log/${esc(id)}">Already ran it</a><button data-a="skip" data-id="${esc(id)}" class="plain">${w.skipped?'Put it back':'Skip this run'}</button></div>`}`;
@@ -184,7 +185,7 @@ const vLog=id=>{const w=id&&workout(id);return head('Add a run',w?`#/workout/${e
 async function onRun(f){
   const mode=f.dataset.mode,err=t=>$('#err').textContent=t,old=mode==='edit'?S.runs.find(r=>r.id===f.dataset.id):null;
   const p=mode==='live'?pending:null,r=old?{...old}:{source:p?(p.indoor?'indoor':'gps'):'manual'};
-  if(p){r.start=p.start;r.m=p.m;r.s=p.s;r.elapsed=(p.end-p.start)/1000}
+  if(p){if(p.marks)r.marks=p.marks;r.start=p.start;r.m=p.m;r.s=p.s;r.elapsed=(p.end-p.start)/1000}
   if(mode==='log'){r.start=new Date(f.when.value).getTime();if(!r.start)return err('Choose when you ran.')}
   if(f.dist)r.m=+f.dist.value*C.unit(u());
   if(f.time){r.s=C.parseTime(f.time.value);if(!r.s)return err('Enter the time as minutes and seconds, like 32:10.')}
@@ -229,13 +230,14 @@ function vActivity(){
   ${S.runs.length>list.length?'<button data-a="all" class="plain">Show all runs</button>':''}${Garmin.connected()?'<p><small>Pull down from the top to check Garmin for new runs.</small></p>':''}<p><a class="btn" href="#/log">Add a past run</a></p>`;
 }
 const tried=new Set(); // Strava runs whose route was asked for since the app opened
+const reviewCard=(r,pts,w)=>{const x=review({run:r,pts,w,goal:S.plan?.goal,vdot:S.settings.vdot,u:u(),runs:S.runs});return `<div class="card review"><h2>${esc(x.title)}</h2>${x.lines.map(t=>`<p>${esc(t)}</p>`).join('')}</div>`};
 async function vRun(id){
   const r=S.runs.find(x=>x.id===id);if(!r)return vActivity();
   const st=r.source==='strava',pts=await track(id),loading=st&&!pts&&!tried.has(id);
   if(loading){tried.add(id);Strava.loadTrack(r).catch(e=>toast(e.message)).then(()=>{if(location.hash===`#/activity/${id}`)render()})}
   const sp=pts?C.splits(pts,C.unit(u())):[],pc=s=>s.time/s.dist*1000,fast=Math.min(...sp.map(pc)),w=S.plan?.workouts.find(w=>w.done===id);
   const tops=TOPS().filter(t=>t.r.id===id),beats=sp.some(s=>s.hr),routed=pts?.some(p=>p[1]!=null);
-  return head(esc(r.title),'#/activity')+`<p class="mute">${nice(dayOf(r))} at ${new Date(r.start).toLocaleTimeString(undefined,{hour:'numeric',minute:'2-digit'})}${r.source==='indoor'||r.indoor?', indoors':''}${w&&w.title!==r.title?`, counted as ${esc(w.title)}`:''}</p>${stats(r)}
+  return head(esc(r.title),'#/activity')+`<p class="mute">${nice(dayOf(r))} at ${new Date(r.start).toLocaleTimeString(undefined,{hour:'numeric',minute:'2-digit'})}${r.source==='indoor'||r.indoor?', indoors':''}${w&&w.title!==r.title?`, counted as ${esc(w.title)}`:''}</p>${stats(r)}${loading?'':reviewCard(r,pts,w)}
   ${tops.length?`<p><b>Your best ${tops.map(t=>t.n).join(', ')}</b></p>`:''}${routeMap(pts,S.settings.map)}${loading?'<p class="mute">Getting the route from Strava…</p>':''}
   ${r.climb!=null||r.feel||r.hr?`<p>${[r.hr&&`Heart rate averaged ${r.hr}${r.maxHr?` and peaked at ${r.maxHr}`:''}`,r.climb!=null&&`Climbed about ${u()==='mi'?Math.round(r.climb*3.281)+' ft':r.climb+' m'}`,r.feel&&`Felt ${FEEL[r.feel-1]?.toLowerCase()}`].filter(Boolean).join('. ')}.</p>`:''}
   ${r.notes?`<p style="white-space:pre-wrap">${esc(r.notes)}</p>`:''}

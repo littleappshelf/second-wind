@@ -24,6 +24,7 @@ export async function load(){
 export const saveSettings=()=>put('kv','settings',S.settings);
 export const savePlan=()=>S.plan?put('kv','plan',S.plan):del('kv','plan');
 export async function saveRun(run,pts){
+  if(run.vdot==null&&S.settings.vdot&&Date.now()-run.start<7*864e5)run.vdot=S.settings.vdot; // the fitness it was run on, so its review doesn't change later
   if(pts?.length)await put('tracks',run.id,pts);
   await put('runs',run.id,run);
   S.runs=[run,...S.runs.filter(r=>r.id!==run.id)].sort((a,b)=>b.start-a.start);

@@ -75,7 +75,9 @@ export function runFromFit(buf,{trust=false,m:shown=0,why=()=>{}}={}){
   }
   if(!(m>0&&s>0)){why('still',s,start);return null}
   const beats=pts.map(p=>p[7]).filter(Boolean);
-  return {start,m,s,elapsed:sum(7,1000)||s,indoor,
+  // laps that followed a workout on the watch, as [workout step, metres, seconds]
+  const scale=dist>0&&m===shown?shown/dist:1,laps=of(19).filter(l=>l[71]!=null&&l[8]>0&&(l[2]??l[253])>=from&&(l[2]??l[253])<=to).map(l=>[l[71],+((l[9]||0)/100*scale).toFixed(1),l[8]/1000]);
+  return {start,m,s,...(laps.length>1&&{laps}),elapsed:sum(7,1000)||s,indoor,
     hr:(runs.length===1&&a[16])||(beats.length?Math.round(beats.reduce((x,y)=>x+y,0)/beats.length):null),
     maxHr:Math.max(0,...runs.map(r=>r[17]||0))||(beats.length?beats.reduce((x,y)=>Math.max(x,y)):null),
     climb:runs.some(r=>r[22]!=null)?sum(22,1):C.climb(pts),pts:pts.length>1&&dist>0?pts:null};

@@ -306,21 +306,23 @@ export class Tracker{
 
 /** Walks through a workout's steps by distance or time. */
 export class Stepper{
-  constructor(steps,s){this.steps=steps;Object.assign(this,{i:0,d0:0,t0:0},s)}
+  constructor(steps,s){this.steps=steps;Object.assign(this,{i:0,d0:0,t0:0,marks:[]},s)}
   get step(){return this.steps[this.i]||null}
-  state(){return {i:this.i,d0:this.d0,t0:this.t0}}
+  state(){return {i:this.i,d0:this.d0,t0:this.t0,marks:this.marks}}
+  /** Notes what was run for the current step, as [step number, metres, seconds]. */
+  mark(m,s){if(this.step&&s>0)this.marks.push([this.i,+m.toFixed(1),+s.toFixed(1)])}
   left(dist,time){const s=this.step;return s?(s.dist!=null?{dist:Math.max(0,s.dist-(dist-this.d0))}:{time:Math.max(0,s.time-(time-this.t0))}):null}
   /** Returns how many steps were finished. */
   update(dist,time){
     let n=0;
     for(let s;s=this.step;){
-      if(s.dist!=null){if(dist-this.d0<s.dist)break;this.d0+=s.dist;this.t0=time}
-      else{if(time-this.t0<s.time)break;this.t0+=s.time;this.d0=dist}
+      if(s.dist!=null){if(dist-this.d0<s.dist)break;this.mark(s.dist,time-this.t0);this.d0+=s.dist;this.t0=time}
+      else{if(time-this.t0<s.time)break;this.mark(dist-this.d0,s.time);this.t0+=s.time;this.d0=dist}
       this.i++;n++;
     }
     return n;
   }
-  skip(dist,time){this.i++;this.d0=dist;this.t0=time}
+  skip(dist,time){this.mark(dist-this.d0,time-this.t0);this.i++;this.d0=dist;this.t0=time}
 }
 
 /* ---------- reading a finished run ---------- */
