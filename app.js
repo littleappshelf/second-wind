@@ -471,15 +471,6 @@ view.addEventListener('change',async e=>{
 });
 function fail(x){if(x instanceof Strava.StravaError)return toast(x.message);console.error(x);toast("That didn't save. Your phone may be out of storage.")}
 
-/* Installed on an iPhone, the page starts under the status bar but iOS measures it as if it didn't, so anything fixed to
-   the bottom stops short by the status bar's height. This measures the gap, and is 0 wherever there is none. */
-function reachBottom(){
-  const probe=document.createElement('i');probe.style.cssText='position:fixed;bottom:0;height:env(safe-area-inset-top);width:0';document.body.append(probe);
-  const box=probe.getBoundingClientRect(),gap=Math.round(screen.height-box.bottom);probe.remove();
-  document.documentElement.style.setProperty('--drop',(navigator.standalone&&box.height>0&&innerHeight>innerWidth&&gap>0&&gap<=box.height+2?gap:0)+'px');
-}
-reachBottom();for(const e of ['resize','pageshow'])addEventListener(e,reachBottom);
-
 /* ---------- open ---------- */
 try{
   await load();await Strava.init();await Garmin.init();
