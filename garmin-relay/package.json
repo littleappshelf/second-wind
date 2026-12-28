@@ -1,0 +1,8 @@
+{
+  "name": "second-wind-garmin-relay",
+  "description": "Passes your Garmin runs to the second wind app",
+  "private": true,
+  "type": "module",
+  "scripts": { "deploy": "wrangler deploy" },
+  "devDependencies": { "wrangler": "^4.0.0" }
+}
