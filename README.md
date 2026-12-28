@@ -10,6 +10,7 @@ Open the app: https://88k7d2cw27-spec.github.io/second-wind/
 ## What it does
 
 - **Plans** for a first 5K, 5K, 10K, half marathon, marathon or general fitness, built around your days, weekly distance and race date. Paces come from a recent race using the Daniels and Gilbert formulas.
+- **Recovery plans** build back gently with easy running after a race, time off, or an injury or illness.
 - **Runs** stay on your device. Back them up from Settings. FIT, GPX and Garmin's zip exports can be imported, and runs can be shared as GPX.
 - **Garmin watches** can follow planned workouts, copied over as FIT files. The app explains how under Plan, Garmin watch.
 - **Strava sync** (optional) talks to Strava straight from the device, using your own Strava API app, which needs a paid Strava subscription. Synced runs are refreshed on each open and removed after seven days without a sync, as Strava's API policy requires. No keys belong in this repository.

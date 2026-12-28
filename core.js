@@ -1,8 +1,8 @@
 /* Training and tracking logic. No DOM in here, so it can be tested with: node --test core.test.mjs */
 export const KM=1000, MI=1609.344;
 export const RACES={'5k':5000,'10k':10000,half:21097.5,marathon:42195};
-export const GOALS={first5k:'Run my first 5K','5k':'5K race','10k':'10K race',half:'Half marathon',marathon:'Marathon',fit:'General fitness'};
-export const DEFAULT_WEEKS={first5k:10,'5k':8,'10k':10,half:12,marathon:16,fit:8};
+export const GOALS={first5k:'Run my first 5K','5k':'5K race','10k':'10K race',half:'Half marathon',marathon:'Marathon',fit:'General fitness',recover:'Recovery'};
+export const DEFAULT_WEEKS={first5k:10,'5k':8,'10k':10,half:12,marathon:16,fit:8,recover:4};
 const clamp=(x,a,b)=>Math.min(b,Math.max(a,x));
 
 /* ---------- dates: local calendar days as YYYY-MM-DD, weeks start on Monday ---------- */
@@ -114,8 +114,45 @@ function quality(kind,weekKm,vdot,goal,n){
 // first 5K: run seconds, walk seconds, repeats
 const RUNWALK=[[60,90,8],[90,120,7],[120,90,7],[180,90,5],[300,150,4],[480,150,3],[720,120,2],[1080,0,1],[1440,0,1],[1620,0,1]];
 
+// recovery: share of normal weekly distance in the first and last week
+export const COMEBACK={race:{name:'A race',from:.3,to:.8},break:{name:'Time off',from:.4,to:.85},injury:{name:'Injury or illness',from:.3,to:.75}};
+/** The n days that leave the most rest between runs. */
+function spread(days,n){
+  if(n>=days.length)return days;
+  let best=null,score=-1;
+  const walk=(i,pick)=>{
+    if(pick.length===n){const g=pick.map((d,k)=>k?d-pick[k-1]:d+7-pick[n-1]),s=Math.min(...g);if(s>score){score=s;best=pick}return}
+    for(let j=i;j<days.length;j++)walk(j+1,[...pick,days[j]]);
+  };
+  walk(0,[]);return best;
+}
+/** Easy running only, building back towards normal. After injury it starts with run and walk. */
+function recovery(p,days,first,round,add){
+  const kind=COMEBACK[p.reason]?p.reason:'race',{from,to}=COMEBACK[kind],n=p.weeks,km=Math.max(p.km,8),easy=midPace('easy',p.vdot);
+  const begin=kind==='race'?addDays(p.start,3):p.start; // a few days off first after a race
+  // when little is left of this week, week one is next week
+  const daysIn=w=>spread(days,Math.min(days.length,w===0?3:kind==='injury'?4:7)),base=daysIn(0).some(d=>addDays(first,d)>=begin)?first:addDays(first,7);
+  for(let w=0;w<n;w++){
+    const on=daysIn(w),wk=km*(from+(to-from)*(n>1?w/(n-1):0));
+    const m=round(Math.min(wk*1000/on.length,12000),2000);
+    on.forEach((d,i)=>{
+      const date=addDays(base,w*7+d);if(date<begin)return;
+      if(kind==='injury'&&w<Math.ceil(n/2)){
+        // the walking counts towards the day's distance
+        const run=w===0?120:240,lap=run/easy*1000+60/FALLBACK.walk*1000,reps=clamp(Math.round((m-600/FALLBACK.walk*1000)/lap),3,12);
+        return add(date,w,'easy',`Run ${fmtTime(run)}, walk 1:00`,'Stop if pain comes back, and repeat the week if you need to.',
+          [{time:300,zone:'walk',name:'Warm up'},{repeat:reps,steps:[{time:run,zone:'easy',name:'Run'},{time:60,zone:'walk'}]},{time:300,zone:'walk',name:'Cool down'}]);
+      }
+      if(w===n-1&&i===0&&kind!=='injury')return add(date,w,'easy','Easy run + strides','Four quick, relaxed pickups to wake the legs up before normal training.',
+        [{dist:m,zone:'easy'},{repeat:4,steps:[{time:20,zone:'hard',name:'Stride'},{time:60,zone:'easy',name:'Recover'}]}]);
+      add(date,w,'easy',w===0?'Recovery run':'Easy run',w===0?'Very gentle. Cut it short if you still feel sore or tired.':'Keep it easy, even if you feel ready for more.',[{dist:m,zone:'easy'}]);
+    });
+  }
+  return base;
+}
+
 /**
- * p: {goal, start, raceDate (race goals), weeks (others), km (current weekly km), days [0-6], longDay, vdot, units}
+ * p: {goal, start, raceDate (race goals), weeks (others), reason (recovery), raceName, km (current weekly km), days [0-6], longDay, vdot, units}
  * Returns {goal,start,raceDate,weeks,workouts,notes}
  */
 export function makePlan(p){
@@ -126,6 +163,10 @@ export function makePlan(p){
     out.push({id:`${date}-${type}`,date,week,type,title,why,steps,done:null,skipped:false});
   };
 
+  if(goal==='recover'){
+    const base=recovery(p,days,first,round,add);
+    return {goal,start,raceDate:null,first:base,weeks:p.weeks,workouts:out,notes};
+  }
   if(goal==='first5k'){
     // three runs a week, spread out as far as the chosen days allow
     let best=days,score=-1;
@@ -200,7 +241,7 @@ export function makePlan(p){
       }
       return [o];
     });
-    list.push({id:`${race}-race`,date:race,week:weeks-1,type:'race',title:GOALS[goal],why:'Start controlled and finish strong. Good luck!',steps:[{dist:RACES[goal],zone:'race'}],done:null,skipped:false});
+    list.push({id:`${race}-race`,date:race,week:weeks-1,type:'race',title:p.raceName||GOALS[goal],why:'Start controlled and finish strong. Good luck!',steps:[{dist:RACES[goal],zone:'race'}],done:null,skipped:false});
     if(goal==='marathon'&&longest<27000)notes.push(`Your longest run only reaches ${fmtPlan(longest,p.units)}, which is short for a marathon. A later race or more running days would get you there more safely.`);
     if(goal==='half'&&longest<15000)notes.push(`Your longest run only reaches ${fmtPlan(longest,p.units)}, which is short for a half marathon. A later race or more running days would help.`);
   }

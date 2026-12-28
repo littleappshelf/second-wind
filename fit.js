@@ -86,7 +86,7 @@ class Writer{
   }
 }
 const ENUM=0,U16=0x84,U32=0x86,U32Z=0x8C,STR=7;
-const ascii=s=>s.replace(/×/g,'x').replace(/[^\x20-\x7e]/g,'');
+const ascii=s=>s.normalize('NFD').replace(/×/g,'x').replace(/[^\x20-\x7e]/g,'');
 /** Only the harder steps carry a pace range, so the watch doesn't nag through easy running. */
 export function workoutFit(w,vdot,goal,now=Date.now()){
   const rows=[];

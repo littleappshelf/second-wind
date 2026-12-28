@@ -53,6 +53,19 @@ test('first 5K plan: three spaced runs a week, starting on or after the start da
   }
 });
 
+test('recovery plans stay easy, build gradually and begin after a rest',()=>{
+  for(const reason of ['race','break','injury'])for(const weeks of [2,3,4,6,8])for(const km of [0,15,40,80])for(const days of [[1,6],[1,3,5,6],[0,1,2,3,4,5,6]])for(let s=0;s<7;s++){
+    const start=C.addDays('2026-12-28',s),p=C.makePlan({goal:'recover',reason,weeks,km,days,longDay:6,start,vdot:45,units:'km'}),tag=JSON.stringify({reason,weeks,km,days,s});
+    assert.ok(p.workouts.length&&p.workouts.every(w=>w.type==='easy'&&w.date>=start&&days.includes(C.weekday(w.date))&&w.week<weeks),tag);
+    if(reason==='race')assert.ok(C.daysBetween(start,p.workouts[0].date)>=3,tag);
+    const v=Array(weeks).fill(0);p.workouts.forEach(w=>v[w.week]+=C.totals(w.steps,45).m/1000);
+    if(km>=40)assert.ok(Math.max(...v)<=km*1.02,tag+v);
+    if(km===40&&days.length===4)assert.ok(v[weeks-1]>=v[1]||weeks<3,tag+v);
+    assert.equal(p.workouts.some(w=>/walk/.test(w.title)),reason==='injury',tag);
+  }
+  assert.equal(C.makePlan({goal:'10k',start:'2026-12-28',raceDate:'2027-02-28',raceName:'City2Surf',km:20,days:[1,3,6],longDay:6,vdot:40,units:'km'}).workouts.at(-1).title,'City2Surf');
+});
+
 const LAT=-33.87,LON=151.2,north=m=>LAT+m/111195;
 // steady 3 m/s with noise
 function jog(k,t,from,secs,{v=3,noise=2,acc=6}={}){

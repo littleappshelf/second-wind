@@ -14,6 +14,9 @@ const pretty=(m,dp=1)=>`${+(m/C.unit(u())).toFixed(dp)} ${u()}`;
 const lengthOf=w=>{const t=total(w);return w.steps.some(s=>s.repeat||s.time)?`about ${pretty(t.m)}, ${Math.round(t.s/60)} min`:pretty(t.m)};
 const GEAR='<a class="btn icon" href="#/settings" aria-label="Settings"><svg viewBox="0 0 24 24"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.5"/><circle cx="8" cy="17" r="2.5"/></svg></a>';
 const head=(t,back)=>`<div class="head">${back?`<a class="btn icon" href="${back}" aria-label="Back"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></a>`:''}<h1>${t}</h1>${back?'':GEAR}</div>`;
+const planName=()=>S.plan.raceName||C.GOALS[S.plan.goal];
+const mapLink=q=>(/iPhone|iPad|Mac/.test(navigator.userAgent)?'https://maps.apple.com/?q=':'https://www.google.com/maps/search/?api=1&query=')+encodeURIComponent(q);
+const place=()=>S.plan?.place?`<p>${esc(S.plan.place)}. <a href="${esc(mapLink(S.plan.place))}" target="_blank" rel="noopener">Open in Maps</a></p>`:'';
 let toastT;const toast=t=>{$('#toast').textContent=t;clearTimeout(toastT);toastT=setTimeout(()=>$('#toast').textContent='',3500)};
 const go=h=>{if(location.hash===h)render();else location.hash=h};
 
@@ -27,7 +30,7 @@ function fitnessNote(){
   return `<div class="note"><b>You're ${S.settings.vdot?'fitter than your plan thinks':'ready for target paces'}</b><p>Your ${esc(x.name)} in ${C.fmtTime(x.s)} points to ${S.settings.vdot?'faster training paces':'these training paces'}.</p><div class="row"><button data-a="fit-yes" class="primary">Update my paces</button><button data-a="fit-no" class="plain">Not now</button></div></div>`;
 }
 function workoutCard(w,label){
-  return `<div class="card hero"><small>${label}</small><h1>${esc(w.title)}</h1><p class="mute">${lengthOf(w)}</p>${profile(w.steps,S.settings.vdot,S.plan.goal)}<p>${esc(w.why)}</p>
+  return `<div class="card hero"><small>${label}</small><h1>${esc(w.title)}</h1><p class="mute">${lengthOf(w)}</p>${profile(w.steps,S.settings.vdot,S.plan.goal)}<p>${esc(w.why)}</p>${w.type==='race'?place():''}
   <div class="row"><a class="btn primary grow" href="#/start/${esc(w.id)}">Start</a><a class="btn" href="#/workout/${esc(w.id)}">Details</a></div></div>`;
 }
 function vToday(){
@@ -47,7 +50,7 @@ function vToday(){
     :next?`<div class="card"><h1>${w?'Skipped today':'Rest day'}</h1><p>Next up: <a href="#/workout/${esc(next.id)}">${esc(next.title)}</a> on ${nice(next.date,{weekday:'long',day:'numeric',month:'short'})}.</p></div>`
     :`<div class="card"><h1>Plan finished</h1><p>Take a few easy days, then pick the next goal.</p><a class="btn primary" href="#/setup">Build a new plan</a></div>`)+
     `<h2>This week</h2><div class="week">${strip}</div><div class="row" style="justify-content:space-between"><span><b class="num">${pretty(st.m)}</b> of ${pretty(plan,0)}</span></div><div class="bar"><i style="width:${Math.min(100,st.m/(plan||1)*100)}%"></i></div>`+
-    (left>0?`<h2>${esc(C.GOALS[p.goal])}</h2><p><b>${left} day${left===1?'':'s'} to go</b>, ${nice(p.raceDate)}.${S.settings.vdot?` On today's fitness you'd finish in about <b class="num">${C.fmtTime(Math.round(C.predict(S.settings.vdot,C.RACES[p.goal])/5)*5)}</b>.`:''}</p>`:'');
+    (left>0?`<h2>${esc(planName())}</h2><p><b>${left} day${left===1?'':'s'} to go</b>, ${nice(p.raceDate)}.${S.settings.vdot?` On today's fitness you'd finish in about <b class="num">${C.fmtTime(Math.round(C.predict(S.settings.vdot,C.RACES[p.goal])/5)*5)}</b>.`:''}</p>${place()}`:'');
 }
 
 /* ---------- plan ---------- */
@@ -63,14 +66,14 @@ function vPlan(){
     const m=C.addDays(p.first,w*7),ws=p.workouts.filter(x=>x.date>=m&&x.date<=C.addDays(m,6));if(!ws.length)continue;
     h+=`<details ${m===mon||m===C.addDays(mon,7)||w===0&&m>mon?'open':''}><summary style="padding:14px 0;cursor:pointer"><b>Week ${w+1}</b> <span class="mute">${nice(m,{day:'numeric',month:'short'})}, ${pretty(ws.reduce((a,x)=>a+total(x).m,0),0)}${m===mon?', this week':''}</span></summary><ul class="list">${ws.map(planRow).join('')}</ul></details>`;
   }
-  return head(esc(C.GOALS[p.goal]))+(p.raceDate?`<p class="mute">Race day is ${nice(p.raceDate)}</p>`:'')+p.notes.map(n=>`<div class="note warn"><p>${esc(n)}</p></div>`).join('')+h+
+  return head(esc(planName()))+(p.raceDate?`<p class="mute">${p.raceName?esc(C.GOALS[p.goal])+', ':'Race day is '}${nice(p.raceDate)}</p>${place()}<p><a href="#/race">${p.raceName||p.place?'Edit race details':'Add race name and location'}</a></p>`:'')+p.notes.map(n=>`<div class="note warn"><p>${esc(n)}</p></div>`).join('')+h+
     `<p style="margin-top:28px" class="row"><a class="btn" href="#/garmin">Garmin watch</a><a class="btn" href="#/setup">Build a new plan</a><button data-a="plan-del" class="plain danger">Delete plan</button></p>`;
 }
 const stepRow=s=>`<li><span><b>${esc(stepName(s))}</b> ${stepLen(s,u())}</span><span>${paceRange(s.zone,S.settings.vdot,S.plan?.goal,u())}</span></li>`;
 function vWorkout(id){
   const w=workout(id);if(!w)return vPlan();
   const mon=C.monday(w.date),opts=DAY.map((n,i)=>C.addDays(mon,i)).filter(d=>d===w.date||d>=today()&&(!S.plan.raceDate||d<S.plan.raceDate));
-  return head(esc(w.title),'#/plan')+`<p class="mute">${nice(w.date)}, ${lengthOf(w)}</p>${profile(w.steps,S.settings.vdot,S.plan.goal)}<p>${esc(w.why)}</p>
+  return head(esc(w.title),'#/plan')+`<p class="mute">${nice(w.date)}, ${lengthOf(w)}</p>${profile(w.steps,S.settings.vdot,S.plan.goal)}<p>${esc(w.why)}</p>${w.type==='race'?place():''}
   <ul class="steps">${w.steps.map(s=>s.repeat?`<li class="rep"><b>Repeat ${s.repeat} times</b><ul>${s.steps.map(stepRow).join('')}</ul></li>`:stepRow(s)).join('')}</ul>
   ${w.done?(S.runs.some(r=>r.id===w.done)?`<a class="btn primary wide" href="#/activity/${esc(w.done)}">See your run</a>`:'<p class="tick">Done</p>'):`<a class="btn primary wide" href="#/start/${esc(id)}">Start</a>
   ${w.type!=='race'&&opts.length>1?`<label><span>Move to another day</span><select data-c="move" data-id="${esc(id)}">${opts.map(d=>{const o=S.plan.workouts.find(x=>x.date===d&&x!==w);return `<option value="${d}" ${d===w.date?'selected':''}>${nice(d,{weekday:'long',day:'numeric',month:'short'})}${o&&!o.done?` (swap with ${esc(o.title)})`:''}</option>`}).join('')}</select></label>`:''}
@@ -81,39 +84,49 @@ function vWorkout(id){
 /* ---------- plan setup ---------- */
 const radio=(n,v,l,on)=>`<label><input type="radio" name="${n}" value="${v}" ${on?'checked':''}><span>${l}</span></label>`;
 const RACE_OPTS=[['5000','5K'],['10000','10K'],['21097.5','Half marathon'],['42195','Marathon'],['1609.344','1 mile'],['3000','3K']].map(([v,l])=>`<option value="${v}">${l}</option>`).join('');
+const raceFields=(p={})=>`<label><span>Race name (optional)</span><input name="raceName" maxlength="60" autocomplete="off" placeholder="e.g. Sydney Half Marathon" value="${esc(p.raceName)}"></label><label><span>Location (optional)</span><input name="place" maxlength="120" autocomplete="off" placeholder="e.g. the start line or suburb" value="${esc(p.place)}"></label>`;
+const vRace=()=>S.plan?.raceDate?head('Race details','#/plan')+`<form data-f="race">${raceFields(S.plan)}<button class="primary wide">Save</button></form>`:vPlan();
 function vSetup(){
   const lastWeek=weekStats(C.addDays(C.monday(today()),-7)).m/C.unit(u()),days=[1,3,5,6];
   return head('Build a plan','#/today')+`<form data-f="setup">
   <fieldset><legend>What are you training for?</legend><div class="choices">${Object.entries(C.GOALS).map(([k,l],i)=>radio('goal',k,l,i===1)).join('')}</div></fieldset>
+  <fieldset data-for="recover"><legend>What are you coming back from?</legend><div class="choices">${Object.entries(C.COMEBACK).map(([k,x],i)=>radio('reason',k,x.name,!i)).join('')}</div></fieldset>
+  <p class="note warn" data-for="injury">Get the all-clear from your doctor or physio before you start, and stop if the pain comes back.</p>
+  <fieldset data-for="recover"><legend>How many weeks?</legend><div class="choices">${[2,3,4,6,8].map(n=>radio('weeks',n,n,n===4)).join('')}</div><small>All easy running, building back towards your normal week. Pick longer after a marathon, a long break or an injury.</small></fieldset>
+  <div data-for="race">${raceFields()}</div>
   <label data-for="race"><span>Race day</span><input type="date" name="raceDate" min="${C.addDays(today(),21)}" max="${C.addDays(today(),182)}" value="${C.addDays(C.monday(today()),55)}"><small>Or pick any day you'd like to be ready for.</small></label>
-  <label data-for="notfirst"><span>How far do you run in a normal week? (${u()})</span><input type="number" name="km" inputmode="decimal" min="0" max="200" step="any" value="${Math.round(lastWeek)||15}" required></label>
-  <fieldset data-for="notfirst"><legend>A recent race or hard effort</legend><div class="pair"><select name="rdist" aria-label="Distance"><option value="">Not sure</option>${RACE_OPTS}</select><input name="rtime" aria-label="Finish time" placeholder="Time, e.g. 27:30" autocomplete="off"></div><small>This sets your training paces. ${S.settings.vdot?'Leave it as "Not sure" to keep your current paces.':'Without one, runs are guided by effort until you log a fast run.'}</small></fieldset>
+  <label data-for="notfirst"><span id="kmq">How far do you run in a normal week? (${u()})</span><input type="number" name="km" inputmode="decimal" min="0" max="200" step="any" value="${Math.round(lastWeek)||15}" required></label>
+  <fieldset data-for="train"><legend>A recent race or hard effort</legend><div class="pair"><select name="rdist" aria-label="Distance"><option value="">Not sure</option>${RACE_OPTS}</select><input name="rtime" aria-label="Finish time" placeholder="Time, e.g. 27:30" autocomplete="off"></div><small>This sets your training paces. ${S.settings.vdot?'Leave it as "Not sure" to keep your current paces.':'Without one, runs are guided by effort until you log a fast run.'}</small></fieldset>
   <fieldset><legend>Which days can you run?</legend><div class="choices days">${DAY.map((d,i)=>`<label><input type="checkbox" name="days" value="${i}" ${days.includes(i)?'checked':''}><span>${d}</span></label>`).join('')}</div></fieldset>
-  <fieldset data-for="notfirst"><legend>Long run day</legend><div class="choices days">${DAY.map((d,i)=>radio('longDay',i,d,i===6)).join('')}</div></fieldset>
+  <fieldset data-for="train"><legend>Long run day</legend><div class="choices days">${DAY.map((d,i)=>radio('longDay',i,d,i===6)).join('')}</div></fieldset>
   <fieldset><legend>Start</legend><div class="choices">${radio('start','today','Today',true)}${radio('start','monday','Next Monday')}</div></fieldset>
   <p><small>If you have an injury or a health condition, or you're new to exercise, check with your doctor before starting.</small></p>
   <p class="danger" id="err" role="alert"></p><button class="primary wide">Build my plan</button></form>`;
 }
 function setupFields(){
   const f=$('form[data-f=setup]');if(!f)return;const g=f.goal.value;
-  f.querySelectorAll('[data-for]').forEach(e=>e.hidden=e.dataset.for==='race'?!C.RACES[g]:g==='first5k');
+  const rec=g==='recover',show={race:!!C.RACES[g],notfirst:g!=='first5k',train:g!=='first5k'&&!rec,recover:rec,injury:rec&&f.reason.value==='injury'};
+  f.querySelectorAll('[data-for]').forEach(e=>e.hidden=!show[e.dataset.for]);
+  $('#kmq').textContent=rec?`How far did you run in a normal week before? (${u()})`:`How far do you run in a normal week? (${u()})`;
 }
 async function onSetup(f){
   const goal=f.goal.value,err=t=>$('#err').textContent=t,d=today(),days=[...f.querySelectorAll('[name=days]:checked')].map(x=>+x.value);
-  const start=f.start.value==='monday'?C.addDays(C.monday(d),7):d,first=goal==='first5k',longDay=+f.longDay.value,raceDate=C.RACES[goal]?f.raceDate.value:null;
+  const start=f.start.value==='monday'?C.addDays(C.monday(d),7):d,first=goal==='first5k',rec=goal==='recover',longDay=+f.longDay.value,raceDate=C.RACES[goal]?f.raceDate.value:null;
   if(first?days.length<3:days.length<2)return err(`Choose at least ${first?'three':'two'} days.`);
-  if(!first&&!days.includes(longDay))return err('Your long run day has to be one of the days you can run.');
+  if(!first&&!rec&&!days.includes(longDay))return err('Your long run day has to be one of the days you can run.');
   if(raceDate!==null&&!raceDate)return err('Choose a race day.');
   if(raceDate&&C.daysBetween(start,raceDate)<21)return err('A plan needs at least three weeks before race day.');
   if(raceDate&&C.daysBetween(start,raceDate)>182)return err('Plans run for up to 26 weeks. Choose General fitness for now, and build your race plan closer to the day.');
   let vdot=S.settings.vdot;
-  if(!first&&f.rdist.value){
+  if(!first&&!rec&&f.rdist.value){
     vdot=readFitness(f.rdist.value,f.rtime.value);
     if(!vdot)return err('Check the time for your recent race. Use minutes and seconds, like 27:30, or 1:52:00 for longer races.');
   }
   if(S.plan&&!confirm('Replace your current plan? Your past runs are kept.'))return;
   S.settings.vdot=vdot;delete S.settings.suggest;
-  S.plan=C.makePlan({goal,start,raceDate,km:first?0:+f.km.value*C.unit(u())/1000,days,longDay,vdot,units:u()});
+  const raceName=raceDate?f.raceName.value.trim():'';
+  S.plan=C.makePlan({goal,start,raceDate,raceName,reason:f.reason.value,weeks:rec?+f.weeks.value:undefined,km:first?0:+f.km.value*C.unit(u())/1000,days,longDay,vdot,units:u()});
+  if(raceDate)Object.assign(S.plan,{raceName,place:f.place.value.trim()});
   await savePlan();await saveSettings();navigator.storage?.persist?.();go('#/plan');scrollTo(0,0);
 }
 function readFitness(dist,time){
@@ -348,14 +361,14 @@ function vGarmin(){
 
 /* ---------- routing ---------- */
 const ROUTES={today:vToday,plan:vPlan,workout:vWorkout,setup:vSetup,start:vStart,save:vSave,log:vLog,activity:id=>id?vRun(id):vActivity(),settings:vSettings,
-  garmin:vGarmin,strava:vStrava,edit:id=>{const r=S.runs.find(x=>x.id===id);return r?head('Edit run',`#/activity/${esc(id)}`)+runForm(r,'edit'):vActivity()}};
+  race:vRace,garmin:vGarmin,strava:vStrava,edit:id=>{const r=S.runs.find(x=>x.id===id);return r?head('Edit run',`#/activity/${esc(id)}`)+runForm(r,'edit'):vActivity()}};
 let lastPath,seq=0;
 async function render(){
   if(pending&&location.hash!=='#/save')return location.replace('#/save'); // a finished run has to be saved or discarded first
   const [,name='today',arg]=decodeURIComponent(location.hash).split('/'),me=++seq,html=await (ROUTES[name]||vToday)(arg);
   if(me!==seq)return; // a newer screen was asked for while this one loaded
   view.innerHTML=html;
-  const tab={today:'today',settings:'today',strava:'today',garmin:'plan',setup:'plan',plan:'plan',workout:'plan',start:'start'}[name]||'activity';
+  const tab={today:'today',settings:'today',strava:'today',garmin:'plan',race:'plan',setup:'plan',plan:'plan',workout:'plan',start:'start'}[name]||'activity';
   document.querySelectorAll('#tabs a').forEach(a=>a.getAttribute('href')==='#/'+tab?a.setAttribute('aria-current','page'):a.removeAttribute('aria-current'));
   document.body.classList.toggle('modal',name==='save'&&!!pending||isLive());
   if(lastPath!==location.hash){scrollTo(0,0);lastPath=location.hash}
@@ -391,11 +404,13 @@ const ACT={
 view.addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(b)Promise.resolve(ACT[b.dataset.a]?.(b)).catch(fail)});
 view.addEventListener('submit',e=>{e.preventDefault();const f=e.target;
   ({setup:onSetup,run:onRun,
+   race:async f=>{const p=S.plan,w=p.workouts.find(w=>w.type==='race');p.raceName=f.raceName.value.trim();p.place=f.place.value.trim();if(w)w.title=p.raceName||C.GOALS[p.goal];await savePlan();go('#/plan');toast('Race details saved')},
    strava:async f=>{location.href=await Strava.authorise(f.cid.value.trim(),f.secret.value.trim())},
    code:async f=>{const [c,s]=f.code.value.trim().split('.');await connect(c,s);render()},
    fitness:async f=>{const v=readFitness(f.rdist.value,f.rtime.value);if(!v)return $('#err').textContent='Check the time. Use minutes and seconds, like 27:30.';S.settings.vdot=v;delete S.settings.suggest;await saveSettings();render();toast('Paces updated')}})[f.dataset.f](f).catch(fail)});
 view.addEventListener('change',async e=>{
   const t=e.target,c=t.dataset.c;
+  if(t.name==='reason')setupFields();
   if(t.name==='goal'){
     setupFields();const f=t.form,g=t.value;
     if(C.RACES[g])f.raceDate.value=C.addDays(C.monday(today()),C.DEFAULT_WEEKS[g]*7-1);
