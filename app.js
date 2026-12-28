@@ -254,7 +254,7 @@ function vSettings(){
   <form data-f="fitness"><fieldset><legend>Update from a race</legend><div class="pair"><select name="rdist" aria-label="Distance">${RACE_OPTS}</select><input name="rtime" aria-label="Finish time" placeholder="Time, e.g. 27:30" autocomplete="off" required></div></fieldset><p class="danger" id="err" role="alert"></p><button>Update paces</button></form>
   <h2>Your data</h2><p>Runs are stored only on this device. Save a backup now and then, because clearing your browser data deletes them.</p>
   <p class="row"><button data-a="backup">Save a backup</button><label class="btn" style="margin:0">Restore backup<input type="file" data-c="restore" accept=".json,application/json"></label></p>
-  <p class="row"><label class="btn" style="margin:0">Import runs<input type="file" data-c="gpx" multiple></label><a class="btn" href="#/sync">Garmin sync</a><a class="btn" href="#/strava">Strava</a></p><p><small>Import takes FIT, GPX and Garmin's zip files.</small></p>`;
+  <p class="row"><label class="btn" style="margin:0">Import runs<input type="file" data-c="gpx" multiple></label><a class="btn" href="#/sync">Garmin sync</a><a class="btn" href="#/strava">Strava</a></p><p><small>Import takes FIT, GPX, TCX and Garmin's zip files.</small></p>`;
 }
 /** Phones hand over their list of voices a moment after the page opens, so this runs again when it arrives. */
 function fillVoices(){
@@ -289,12 +289,29 @@ function readGpx(text){
   return {start:k.start,m:k.dist,s:k.moving,title:x.querySelector('trk>name')?.textContent,climb:C.climb(k.pts),pts:k.pts,
     ...(hr.length?{hr:Math.round(hr.reduce((a,b)=>a+b,0)/hr.length),maxHr:hr.reduce((a,b)=>Math.max(a,b))}:{})};
 }
+/** TCX, which Garmin hands over for runs that came from some other apps and watches. */
+function readTcx(text){
+  const x=new DOMParser().parseFromString(text,'application/xml'),all=(e,t)=>[...e.getElementsByTagNameNS('*',t)],one=(e,t)=>all(e,t)[0]?.textContent,num=(e,t)=>{const v=one(e,t);return v==null?null:+v};
+  const pts=all(x,'Trackpoint').map(e=>({t:Date.parse(one(e,'Time')),lat:num(e,'LatitudeDegrees')??NaN,lon:num(e,'LongitudeDegrees')??NaN,alt:num(e,'AltitudeMeters'),hr:num(all(e,'HeartRateBpm')[0]||e,'Value')})),k=C.fromFixes(pts);
+  const laps=all(x,'Lap'),own=(l,t)=>+[...l.children].find(c=>c.localName===t)?.textContent||0,beats=pts.map(p=>p.hr).filter(Boolean);
+  const start=Date.parse(laps[0]?.getAttribute('StartTime')),m=laps.reduce((a,l)=>a+own(l,'DistanceMeters'),0)||k?.dist,s=laps.reduce((a,l)=>a+own(l,'TotalTimeSeconds'),0)||k?.moving;
+  if(!(m>0&&s>0&&(start>0||k)))return null;
+  return {start:k?.start??start,m,s,indoor:!k,climb:k?C.climb(k.pts):null,pts:k?.pts||null,...(beats.length?{hr:Math.round(beats.reduce((a,b)=>a+b,0)/beats.length),maxHr:beats.reduce((a,b)=>Math.max(a,b))}:{})};
+}
+/** A run from the bytes of a FIT, GPX or TCX file, or null. */
+function readRun(bytes,opt){
+  if(String.fromCharCode(...bytes.slice(8,12))==='.FIT')return F.runFromFit(bytes,opt);
+  const text=new TextDecoder().decode(bytes),r=/<TrainingCenterDatabase/.test(text)?readTcx(text):readGpx(text);
+  if(!r)opt?.why?.(/<(trkpt|Trackpoint|Lap)\b/.test(text)?'still':'empty');
+  return r;
+}
+const FILES={read:readRun,add:r=>addImported(r)};
 async function importFiles(files){
   let n=0,dup=0,bad=0,ticked=0;
   const one=async bytes=>{
     if(bytes[0]===0x50&&bytes[1]===0x4b){const inside=await F.unzip(bytes);if(!inside.length)bad++;for(const [,b] of inside)await one(b);return}
     try{
-      const r=String.fromCharCode(...bytes.slice(8,12))==='.FIT'?F.runFromFit(bytes):readGpx(new TextDecoder().decode(bytes));
+      const r=readRun(bytes);
       if(!r){bad++;return}
       const done=await addImported(r);if(!done)dup++;else{n++;if(done!==true)ticked++}
     }catch(e){console.warn(e);bad++}
@@ -315,7 +332,7 @@ async function autoSync(){
   const due=(x,wait)=>x.connected()&&Date.now()-(x.T.synced||0)>=wait;
   if(due(Garmin,12e4)){
     let n=0;
-    try{n=await Garmin.sync(addImported)}
+    try{n=await Garmin.sync(FILES)}
     catch(e){n=e.added||0;if(e instanceof Garmin.GarminError){if(e.code&&e.code!=='busy'&&!isLive())toast(e.message)}else console.error(e)}
     if(n){if(quiet())render();if(!isLive())toast(`${n} new run${n===1?'':'s'} from Garmin`)}
   }
@@ -439,15 +456,15 @@ const ACT={
   async unlink(b){const w=S.plan?.workouts.find(w=>w.done===b.dataset.id);if(w){w.done=null;await savePlan();if(S.runs.find(r=>r.id===b.dataset.id)?.source==='strava')await Strava.setOwn(b.dataset.id,{nolink:true})}render()},
   async 'garmin-sync'(){
     toast('Syncing. The first time can take a few minutes…');
-    try{const n=await Garmin.sync(addImported);toast(n?`${n} new run${n===1?'':'s'} from Garmin`:'Up to date')}
+    try{const n=await Garmin.sync(FILES);toast(n?`${n} new run${n===1?'':'s'} from Garmin`:'Up to date')}
     catch(e){if(!(e instanceof Garmin.GarminError))throw e;toast(e.added?`${e.added} new run${e.added===1?'':'s'} so far. ${e.message}`:e.message)}
     if(location.hash==='#/sync')render();
   },
   async 'garmin-check'(b){
-    const box=$('#found'),SAY={added:'Added just now',here:'Already in second wind'};b.disabled=true;box.innerHTML='<p>Checking…</p>';
+    const box=$('#found'),SAY={added:'Added just now',here:'Already in second wind',none:"Garmin has no recording for this one. If you typed it in by hand, use Add a past run under Activity. If not, it will be tried again.",still:'It has no distance, so there is nothing to add. This happens with a very short test, or indoors without a distance.',sport:'The file is for a different sport.',empty:'The file has no run in it. It will be tried again.',damaged:'The file is damaged or in a format second wind doesn\'t know. It will be tried again.'};b.disabled=true;box.innerHTML='<p>Checking…</p>';
     try{
-      const l=await Garmin.recheck(addImported);
-      box.innerHTML=l.length?`<ul class="list" style="margin-top:12px">${l.map(x=>`<li><div class="t" style="padding:12px 14px"><b>${x.start?`${nice(C.ymd(new Date(x.start)),{weekday:'short',day:'numeric',month:'short'})}, ${new Date(x.start).toLocaleTimeString(undefined,{hour:'numeric',minute:'2-digit'})}, ${pretty(x.m,2)}`:'A run second wind couldn\'t read'}</b><br><small>${SAY[x.what]||'It will be tried again at the next sync'}</small></div></li>`).join('')}</ul><p>If your run isn't in this list, Garmin hasn't passed it on yet. Check that it shows in Garmin Connect as a type of run.</p>`
+      const l=await Garmin.recheck(FILES);
+      box.innerHTML=l.length?`<ul class="list" style="margin-top:12px">${l.map(x=>`<li><div class="t" style="padding:12px 14px"><b>${x.start?`${nice(C.ymd(new Date(x.start)),{weekday:'short',day:'numeric',month:'short'})}, ${new Date(x.start).toLocaleTimeString(undefined,{hour:'numeric',minute:'2-digit'})}, ${pretty(x.m,2)}`:'A run that couldn\'t come in'}</b><small>${SAY[x.why]||SAY[x.what]}</small></div></li>`).join('')}</ul><p>If your run isn't in this list, Garmin hasn't passed it on yet. Check that it shows in Garmin Connect as a type of run.</p>`
         :"<p>Garmin has no runs for you in the last 90 days. Check that your runs show in Garmin Connect.</p>";
     }catch(e){box.innerHTML='';if(!(e instanceof Garmin.GarminError))throw e;toast(e.message)}
     b.disabled=false;
@@ -506,7 +523,7 @@ addEventListener('touchend',()=>{if(!from)return;from=null;if(pulled>=PULL&&pull
 async function pullSync(){
   syncing=true;showPull('Syncing…',true);let n=0,text='';
   try{
-    if(Garmin.connected())n+=await Garmin.sync(addImported);
+    if(Garmin.connected())n+=await Garmin.sync(FILES);
     if(Strava.connected())n+=await syncStrava();
   }catch(e){n+=e.added||0;if(e instanceof Garmin.GarminError||e instanceof Strava.StravaError)text=e.message;else{console.error(e);text="That sync didn't work. Try again."}}
   finally{syncing=false;showPull('')}

@@ -42,10 +42,18 @@ export function readFit(buf){
   }
   return out;
 }
-/** A recorded run as {start,m,s,elapsed,indoor,hr,maxHr,climb,pts}, or null when the file is some other sport or not an activity. */
-export function runFromFit(buf){
+/** A recorded run as {start,m,s,elapsed,indoor,hr,maxHr,climb,pts}, or null when the file is some other sport or not an activity.
+    trust: Garmin already says this is a run, so take it even if the watch recorded it as something else or the file lacks a
+    summary. why(code) hears the reason for a null. */
+export function runFromFit(buf,{trust=false,why=()=>{}}={}){
   const msgs=readFit(buf),of=n=>msgs.filter(x=>x.num===n).map(x=>x.f);
-  const runs=of(18).filter(s=>s[5]===1);if(!runs.length)return null;
+  let runs=of(18).filter(s=>s[5]===1);
+  if(!runs.length&&trust){
+    const t=of(20).map(r=>r[253]).filter(x=>x!=null);
+    runs=of(18).filter(s=>s[2]!=null||s[253]!=null);
+    if(!runs.length&&t.length>1)runs=[{2:t[0],7:(t[t.length-1]-t[0])*1000}];
+  }
+  if(!runs.length){why(of(18).length?'sport':'empty');return null}
   const a=runs[0],z=runs[runs.length-1],sum=(k,s)=>runs.reduce((t,r)=>t+(r[k]||0),0)/s;
   const from=a[2]??a[253],to=(z[2]??z[253])+(z[7]||0)/1000,start=(from+EPOCH)*1000;
   // pauses come from the timer's stop and start events
@@ -60,7 +68,7 @@ export function runFromFit(buf){
     pts.push([(t-from)*1000,gps?+(r[0]*SEMI).toFixed(6):null,gps?+(r[1]*SEMI).toFixed(6):null,alt==null?null:+(alt/5-500).toFixed(1),+dist.toFixed(1),t-from-paused,seg,r[3]??null]);
   }
   const m=sum(9,100)||dist,s=sum(8,1000)||(pts.length?pts[pts.length-1][5]:0);
-  if(!(m>0&&s>0))return null;
+  if(!(m>0&&s>0)){why('still');return null}
   const beats=pts.map(p=>p[7]).filter(Boolean);
   return {start,m,s,elapsed:sum(7,1000)||s,indoor:!pts.some(p=>p[1]!=null),
     hr:(runs.length===1&&a[16])||(beats.length?Math.round(beats.reduce((x,y)=>x+y,0)/beats.length):null),
@@ -134,7 +142,7 @@ export async function unzip(buf){
     const how=d.getUint16(p+10,true),size=d.getUint32(p+20,true),full=d.getUint32(p+24,true),nl=d.getUint16(p+28,true),at=d.getUint32(p+42,true),name=new TextDecoder().decode(u.subarray(p+46,p+46+nl));
     const s=at+30+d.getUint16(at+26,true)+d.getUint16(at+28,true),raw=u.slice(s,s+size);
     p+=46+nl+d.getUint16(p+30,true)+d.getUint16(p+32,true);
-    if(!/\.(fit|gpx)$/i.test(name)||full>5e7)continue; // nothing else is wanted, and no run is over 50 MB
+    if(!/\.(fit|gpx|tcx)$/i.test(name)||full>5e7)continue; // nothing else is wanted, and no run is over 50 MB
     out.push([name,how===0?raw:new Uint8Array(await new Response(new Blob([raw]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer())]);
   }
   return out;

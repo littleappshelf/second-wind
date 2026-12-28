@@ -3,7 +3,7 @@
    passes it to Garmin. Garmin places no limit on keeping your own data, so these runs are saved like imported files. */
 import * as C from './core.js';
 import {get,put} from './store.js';
-import {runFromFit,unzip} from './fit.js';
+import {unzip} from './fit.js';
 export let T={}; // {url,key,on,synced,seen:[ids already dealt with, so a deleted run stays deleted]}
 const save=()=>put('kv','garmin',T);
 export const connected=()=>!!T.on;
@@ -38,22 +38,26 @@ async function runs(){
   if(!Array.isArray(list)){const e=new GarminError("That address isn't answering like the go-between. Check the address.");e.code='unknown';throw e}
   return list;
 }
-/** Fetches one run and saves it. Says what became of it: added, here (already), or unreadable. */
-async function bring(id,add){
-  let r=null;
-  try{for(const [name,b] of await unzip(await (await call('/runs/'+id)).arrayBuffer()))if(/\.fit$/i.test(name))r??=runFromFit(b)}
-  catch(e){if(e instanceof GarminError&&e.code!=='missing')throw e;console.warn(e)}
-  if(!r)return {what:'unreadable'};
+/** Fetches one run and saves it. Says what became of it: added, here (already), or unreadable, with the reason why:
+    none (Garmin has no file), empty, still (no distance), sport or damaged. */
+async function bring(id,{read,add}){
+  let r=null,why='empty';
+  try{
+    const b=new Uint8Array(await (await call('/runs/'+id)).arrayBuffer());
+    for(const [,x] of b[0]===0x50&&b[1]===0x4b?await unzip(b):[['',b]])r??=read(x,{trust:true,why:w=>why=w});
+  }catch(e){if(e instanceof GarminError&&e.code!=='missing')throw e;why=e instanceof GarminError?'none':'damaged';console.warn(e)}
+  if(!r)return {what:'unreadable',why};
   return {what:connected()&&await add(r)?'added':'here',start:r.start,m:r.m};
 }
 let busy=null;
 const alone=job=>busy??=job().finally(()=>busy=null);
-/** Fetches runs from the last 90 days that haven't been seen. add(run) saves one and returns false when it was already here. */
-export const sync=add=>alone(async()=>{
+/** Fetches runs from the last 90 days that haven't been seen. read(bytes) makes sense of a file; add(run) saves
+    one and returns false when it was already here. */
+export const sync=how=>alone(async()=>{
   let n=0;
   const seen=new Set(T.seen);
   for(const {id} of (await runs()).filter(a=>/^\d+$/.test(a.id)&&!seen.has(a.id))){
-    let x;try{x=await bring(id,add)}catch(e){e.added=n;throw e} // the rest are picked up next time
+    let x;try{x=await bring(id,how)}catch(e){e.added=n;throw e} // the rest are picked up next time
     if(!connected())return n; // disconnected while this was loading
     if(x.what==='added')n++;
     await note(id,x.what);
@@ -69,11 +73,11 @@ async function note(id,what){
   delete bad[id];T.bad=bad;T.seen=[...(T.seen||[]).filter(x=>x!==id),id].slice(-1000);await save();
 }
 /** Looks again at Garmin's five newest runs, seen or not, and says what became of each. */
-export const recheck=async add=>{
+export const recheck=async how=>{
   await busy?.catch(()=>{});
   return alone(async()=>{
     const list=(await runs()).filter(a=>/^\d+$/.test(a.id)).sort((a,b)=>b.id-a.id).slice(0,5),out=[];
-    for(const {id} of list){const x=await bring(id,add);if(!connected())break;await note(id,x.what);out.push(x)}
+    for(const {id} of list){const x=await bring(id,how);if(!connected())break;await note(id,x.what);out.push(x)}
     return out;
   });
 };
