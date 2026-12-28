@@ -131,3 +131,4 @@ input[type=file]{position:absolute;opacity:0;width:1px;height:1px;min-height:0;p
 #toast:empty{display:none}
 @media (max-height:640px){.lv .main .huge{font-size:5.5rem}.lv .main .huge.long{font-size:4.6rem}.lv .two{margin-top:12px}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
+.logo{width:1.4em;height:1.4em;border-radius:.32em;vertical-align:-.36em;margin-right:.4em}

@@ -35,7 +35,7 @@ function workoutCard(w,label){
 }
 function vToday(){
   const d=today(),p=S.plan,mon=C.monday(d);
-  if(!p)return head('second wind')+`${fitnessNote()}<div class="card hero"><h1>Train for something</h1>${profile([{time:600,zone:'easy'},{repeat:5,steps:[{time:200,zone:'interval'},{time:120,zone:'easy'}]},{time:600,zone:'easy'}])}
+  if(!p)return head('<img class="logo" src="icons/logo.svg" alt="">second wind')+`${fitnessNote()}<div class="card hero"><h1>Train for something</h1>${profile([{time:600,zone:'easy'},{repeat:5,steps:[{time:200,zone:'interval'},{time:120,zone:'easy'}]},{time:600,zone:'easy'}])}
     <p>Pick a goal and the days you can run. You'll get a week-by-week plan with paces to suit you, and a voice to guide each run.</p>
     <a class="btn primary wide" href="#/setup">Build my plan</a></div><a class="btn wide" href="#/start">Just run</a>`;
   const now=p.workouts.filter(w=>w.date===d),w=now.find(w=>!w.done&&!w.skipped)||now[0],next=p.workouts.find(x=>x.date>d&&!x.done&&!x.skipped);
